@@ -90,7 +90,8 @@ a header, so never the token.
 
 ## AnthropicProvider
 
-For Anthropic Claude.
+For Anthropic Claude. One attempt against the Messages API; the places, the time budget and the
+attempts belong to the base class.
 
 ```python
 from sententia.llm import AnthropicProvider
@@ -102,7 +103,17 @@ provider = AnthropicProvider(
 )
 ```
 
-Calls `POST {url}/v1/messages`. Token is required.
+Calls `POST {url}/v1/messages` through the client of the base. The token is required — a provider
+created without one fails at once with `LLMProviderError` (the configuration reports a missing key
+earlier; the provider keeps the check for a host that creates one in code). The request carries the
+headers `x-api-key` (the token) and `anthropic-version: 2023-06-01`; `max_tokens` is always sent —
+the limit of the provider or 4096. The answer is read at `content[0].text`.
+
+Failures of one attempt leave as `LLMProviderError` exactly as with `OpenaiProvider`: a failed
+connection (`httpx.NetworkError`, `httpx.RemoteProtocolError`) and the status 429 or a 5xx are
+repeatable — the status carries the wait of the `Retry-After` header; a timeout, another status and
+an answer of an unexpected shape are not. The request and the response are logged at DEBUG
+(`llm request`, `llm response`) — never a header, so never the token.
 
 ## Usage
 
