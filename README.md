@@ -205,6 +205,9 @@ Response:
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `query` | `string` | `""` | Question to answer |
+| `top` | `integer \| null` | `null` | Number of context chunks; `null` — the number the pipeline is configured with |
+
+A question the knowledge base has no data for is a regular answer: the no-data text `"Недостаточно данных для ответа на данный вопрос"` and no source. An unavailable LLM answers 502 with the text of the error (`LLM unavailable` after the attempts).
 
 **Read file**
 

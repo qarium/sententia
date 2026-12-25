@@ -52,7 +52,7 @@ Answer generation based on RAG (search + LLM).
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `query` | `str` | `""` | User question text |
-| `top` | `int \| null` | `null` | Number of context chunks for RAG. Falls back to server default |
+| `top` | `int \| null` | `null` | Number of context chunks. `null` — the number the pipeline is configured with |
 
 **Response:**
 
@@ -63,10 +63,14 @@ Answer generation based on RAG (search + LLM).
 }
 ```
 
-If the context is insufficient, the answer will contain: `"Insufficient data to answer this question"`.
+The status is always 200 for a question that can be served. A question the knowledge base has no data for is a regular answer: `answer` is the no-data text `"Недостаточно данных для ответа на данный вопрос"` and `sources` is empty.
 
-!!! warning "LLM Error"
-    Returns HTTP 502 on LLM provider failure.
+| Code | Meaning |
+|------|---------|
+| 200 | The answer and the paths of the files it is based on; without data — the no-data text and no source |
+| 502 | The LLM failed; `detail` is the text of the error — `LLM unavailable` after the attempts |
+
+The detail of an error is the same text an MCP client receives for the same failure.
 
 ## GET /files/{path}
 

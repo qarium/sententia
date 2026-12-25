@@ -1,58 +1,62 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from time import monotonic
+from typing import TYPE_CHECKING
 
 from fastapi import HTTPException
 
 from ...endpoints import RESTResource
-from ...llm.provider.errors import LLMProviderError
-from ...rag import rag
+from ...llm.provider import LLMProviderError
+from ...observability import log_request
 from .models import AskRequest, AskResponse
 
 if TYPE_CHECKING:
-    from sententia.index import Index
-    from sententia.llm.provider import Provider
+    from sententia.rag import RagPipeline
 
 
 class AskResource(RESTResource):
-    """REST resource for RAG question answering over indexed documents."""
+    """REST resource of the question answering — POST /ask."""
 
     url_rule = "/ask"
 
-    def __init__(
-        self,
-        index: Index,
-        llm_provider: Provider,
-        top: int = 10,
-        **kwargs: Any,
-    ) -> None:
-        """Initialize ask resource.
+    def __init__(self, rag: RagPipeline) -> None:
+        """Take the RAG pipeline that answers.
 
         Args:
-            index: Index instance for semantic search.
-            llm_provider: Provider instance for answer generation.
-            top: Number of search results to include in context.
-            **kwargs: Additional keyword arguments passed to RESTResource.
+            rag: The RAG pipeline that answers.
         """
-        super().__init__(**kwargs)
-
-        self._index = index
-        self._llm_provider = llm_provider
-        self._top = top
+        self._rag = rag
 
     def post(self, request: AskRequest) -> AskResponse:
-        """Handle ask request and return generated answer with sources.
+        """Handle a question.
+
+        A question with no data is a regular answer — the no-data text and no source.
+        An unavailable LLM — `LLMProviderError` — answers 502; the failure is written to
+        the record of the request before the status is returned.
 
         Args:
-            request: Ask request with user question.
+            request: The question and, when set, the number of context chunks.
 
         Returns:
-            Ask response with generated answer and source references.
+            The answer and its sources.
         """
+        started_at = monotonic()
+
         try:
-            top = request.top if request.top is not None else self._top
-            result = rag.ask(request.query, self._index, self._llm_provider, top)
+            answer = self._rag.ask(request.query, request.top)
         except LLMProviderError as exc:
+            log_request("ask", {"top": request.top}, started_at, error="llm_unavailable")
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-        return AskResponse(answer=result["answer"], sources=result["sources"])
+        response = AskResponse(answer=answer["answer"], sources=answer["sources"])
+
+        log_request(
+            "ask",
+            {"top": request.top},
+            started_at,
+            results=len(response.sources),
+            query=request.query,
+            response=response,
+        )
+
+        return response
