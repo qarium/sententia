@@ -18,7 +18,7 @@ Semantic search for relevant documents.
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `query` | `str` | `""` | Search query text |
-| `top` | `int` | `10` | Number of results to return |
+| `top` | `int` | `10` | Maximum number of results; from 1 to 100 |
 
 **Response:**
 
@@ -34,7 +34,7 @@ Semantic search for relevant documents.
 }
 ```
 
-Results are sorted by `score` descending (cosine similarity).
+The results are ordered by `score`, from the highest (the cosine similarity). A search that finds nothing gives an empty list, and the status is still 200.
 
 ## POST /ask
 

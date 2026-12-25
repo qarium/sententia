@@ -176,10 +176,12 @@ Response:
 }
 ```
 
+The results are ordered by score, from the highest; a search that finds nothing gives an empty list.
+
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `query` | `string` | `""` | Search query |
-| `top` | `integer` | `10` | Number of results (1–100) |
+| `top` | `integer` | `10` | Number of results (from 1 to 100) |
 
 **Ask a question (RAG)**
 

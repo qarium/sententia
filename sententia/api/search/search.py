@@ -1,8 +1,10 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from time import monotonic
+from typing import TYPE_CHECKING
 
 from ...endpoints import RESTResource
+from ...observability import log_request
 from .models import SearchRequest, SearchResponse, SearchResultItem
 
 if TYPE_CHECKING:
@@ -10,31 +12,44 @@ if TYPE_CHECKING:
 
 
 class SearchResource(RESTResource):
-    """REST resource for semantic search over indexed documents."""
+    """REST resource of the search — POST /search."""
 
     url_rule = "/search"
 
-    def __init__(self, index: Index, **kwargs: Any) -> None:
-        """Initialize search resource.
+    def __init__(self, index: Index) -> None:
+        """Take the index the search runs on.
 
         Args:
-            index: Index instance for semantic search.
-            **kwargs: Additional keyword arguments passed to RESTResource.
+            index: The index the search runs on.
         """
-        super().__init__(**kwargs)
-
         self._index = index
 
     def post(self, request: SearchRequest) -> SearchResponse:
-        """Handle search request and return matching documents.
+        """Handle a search request.
+
+        The query text is passed to the index as it is — the index puts its own prefix.
+        The status is always 200; an empty search is an empty list of results.
 
         Args:
-            request: Search request with query and top-k parameter.
+            request: The query and the number of results.
 
         Returns:
-            Search response with ranked results.
+            The results of the search, sorted by score from the highest.
         """
+        started_at = monotonic()
+
         raw = self._index.search(request.query, request.top)
         results = [SearchResultItem(text=item["text"], source=item["source"], score=item["score"]) for item in raw]
+        response = SearchResponse(results=results)
 
-        return SearchResponse(results=results)
+        log_request(
+            "search",
+            {"top": request.top},
+            started_at,
+            results=len(results),
+            query=request.query,
+            best_score=results[0].score if results else None,
+            response=response,
+        )
+
+        return response
