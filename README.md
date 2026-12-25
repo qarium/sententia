@@ -12,6 +12,27 @@ Install:
 pip install sententia
 ```
 
+Put the settings into a `.env` file in the working directory:
+
+```bash
+# .env
+SENTENTIA_DATA_DIR=/path/to/markdown/docs
+SENTENTIA_LLM_PROTOCOL=openai
+SENTENTIA_LLM_URL=https://api.openai.com
+SENTENTIA_LLM_MODEL=gpt-4o
+SENTENTIA_LLM_TOKEN=sk-...
+```
+
+Run without arguments — every setting comes from the env file:
+
+```bash
+sententia
+```
+
+Arguments on the command line remain available as overrides: a value given on the command line
+takes precedence over the env file. The examples below pass four arguments; the same values can
+live in `.env`, and the command line then gives way to them.
+
 Run with OpenAI-compatible LLM:
 
 ```bash
