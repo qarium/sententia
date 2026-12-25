@@ -59,7 +59,8 @@ class Provider:
 
 ## OpenaiProvider
 
-For OpenAI and Ollama (compatible API).
+For OpenAI and Ollama (compatible API). One attempt against the chat completions API; the places,
+the time budget and the attempts belong to the base class.
 
 ```python
 from sententia.llm import OpenaiProvider
@@ -78,7 +79,14 @@ provider = OpenaiProvider(
 )
 ```
 
-Calls `POST {url}/v1/chat/completions`. When `token is None`, no authorization header is sent (Ollama).
+Calls `POST {url}/v1/chat/completions` through the client of the base. When `token is None`, no
+`Authorization` header is sent (Ollama). `max_tokens` is sent only when it is set.
+
+Failures of one attempt leave as `LLMProviderError`: a failed connection (`httpx.NetworkError`,
+`httpx.RemoteProtocolError`) and the status 429 or a 5xx are repeatable — the status carries the
+wait of the `Retry-After` header; a timeout, another status and an answer of an unexpected shape
+are not. The request and the response are logged at DEBUG (`llm request`, `llm response`) — never
+a header, so never the token.
 
 ## AnthropicProvider
 

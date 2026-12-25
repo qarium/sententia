@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import logging
 import threading
 from typing import Any
 
 import httpx
 import pytest
+from sententia.llm import OpenaiProvider
 from sententia.llm.provider import LLMProviderError, Provider
 
 
@@ -245,3 +247,114 @@ class TestProvider:
         assert all(Provider._places.acquire(blocking=False) for _ in range(8))
         for _ in range(8):
             Provider._places.release()
+
+
+class TestProviderThroughOpenai:
+    """Tests of the module under test."""
+
+    def test_provider_client_is_shared_between_requests(self, scripted_http) -> None:
+        script = scripted_http(ok("one"), ok("two"))
+        provider = OpenaiProvider("http://api.example.com", "gpt-4", "tok")
+        client = provider.client
+
+        assert provider.generate("first") == "one"
+        assert provider.generate("second") == "two"
+
+        assert provider.client is client
+        assert len(script.requests) == 2
+        provider.close()
+
+    def test_generate_single_attempt_returns_answer(self, scripted_http) -> None:
+        script = scripted_http(ok("the answer"))
+        provider = OpenaiProvider("http://api.example.com", "gpt-4", "tok", timeout=10)
+
+        assert provider.generate("hello") == "the answer"
+
+        (request,) = script.requests
+        assert request.extensions["timeout"]["read"] == 10
+        provider.close()
+
+    def test_generate_repeats_429_with_the_wait_of_the_api(self, scripted_http, no_sleep, caplog) -> None:
+        caplog.set_level(logging.WARNING)
+        script = scripted_http(httpx.Response(429, headers={"Retry-After": "0"}), ok("the answer"))
+        provider = OpenaiProvider("http://api.example.com", "gpt-4", "tok")
+
+        assert provider.generate("hello") == "the answer"
+
+        assert len(script.requests) == 2
+        assert no_sleep == [0.0]
+        assert warnings(caplog) == [(1, "the API answered with status 429", 0.0)]
+        provider.close()
+
+    def test_generate_repeats_connection_failures_with_growing_pauses(self, scripted_http, no_sleep, caplog) -> None:
+        caplog.set_level(logging.WARNING)
+        script = scripted_http(transport_error(httpx.ConnectError), transport_error(httpx.ReadError), ok())
+        provider = OpenaiProvider("http://api.example.com", "gpt-4", "tok")
+
+        assert provider.generate("hello") == "the answer"
+
+        assert len(script.requests) == 3
+        assert no_sleep == [0.5, 1.0]
+        assert warnings(caplog) == [
+            (1, "the API cannot be reached", 0.5),
+            (2, "the API cannot be reached", 1.0),
+        ]
+        provider.close()
+
+    def test_generate_repeats_server_errors(self, scripted_http, no_sleep) -> None:
+        script = scripted_http(httpx.Response(503, text="down"), httpx.Response(500, text="error"), ok())
+        provider = OpenaiProvider("http://api.example.com", "gpt-4", "tok")
+
+        assert provider.generate("hello") == "the answer"
+
+        assert len(script.requests) == 3
+        assert no_sleep == [0.5, 1.0]
+        provider.close()
+
+    def test_generate_honours_retry_after_seconds(self, scripted_http, no_sleep) -> None:
+        script = scripted_http(httpx.Response(503, headers={"Retry-After": "2"}), ok())
+        provider = OpenaiProvider("http://api.example.com", "gpt-4", "tok")
+
+        provider.generate("hello")
+
+        assert len(script.requests) == 2
+        assert no_sleep == [2.0]
+        provider.close()
+
+    def test_generate_after_the_last_attempt_fails_unavailable(self, scripted_http, no_sleep) -> None:
+        script = scripted_http(httpx.Response(503), httpx.Response(503), httpx.Response(503))
+        provider = OpenaiProvider("http://api.example.com", "gpt-4", "tok", max_attempts=3)
+
+        with pytest.raises(LLMProviderError, match=r"^LLM unavailable$") as info:
+            provider.generate("hello")
+
+        assert info.value.retryable is False
+        assert isinstance(info.value.__cause__, LLMProviderError)
+        assert len(script.requests) == 3
+        assert no_sleep == [0.5, 1.0]
+        provider.close()
+
+    @pytest.mark.parametrize("error", [httpx.ReadTimeout, httpx.ConnectTimeout])
+    def test_generate_does_not_repeat_a_timeout(self, scripted_http, no_sleep, error) -> None:
+        script = scripted_http(transport_error(error), ok())
+        provider = OpenaiProvider("http://api.example.com", "gpt-4", "tok")
+
+        with pytest.raises(LLMProviderError, match=r"did not answer in time") as info:
+            provider.generate("hello")
+
+        assert info.value.retryable is False
+        assert len(script.requests) == 1
+        assert no_sleep == []
+        provider.close()
+
+    def test_generate_does_not_repeat_a_client_error(self, scripted_http, no_sleep) -> None:
+        script = scripted_http(httpx.Response(401, text="bad key"), ok())
+        provider = OpenaiProvider("http://api.example.com", "gpt-4", "tok")
+
+        with pytest.raises(LLMProviderError, match=r"status 401") as info:
+            provider.generate("hello")
+
+        assert info.value.retryable is False
+        assert len(script.requests) == 1
+        assert no_sleep == []
+        provider.close()
