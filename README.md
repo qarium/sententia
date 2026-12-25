@@ -101,6 +101,17 @@ value:
 Every request gets one record at INFO — `request completed`, or `request failed` when the request
 ends with an expected failure. The text of a query is written at DEBUG only.
 
+The records come in two forms: `json` (the default) and `text`. In the text form every record is
+one readable line that carries the same information:
+
+```text
+2026-12-24T16:33:14+00:00 INFO sententia.observability.records: request completed operation='search' top=10 results=3 duration_ms=42
+```
+
+The format acts on the whole process — the records of the web server, of the MCP SDK and of every
+library get the same form. The level acts on the loggers of the service only; every other logger
+stays at WARNING.
+
 ## Reference
 
 ### REST API
