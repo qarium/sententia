@@ -74,21 +74,48 @@ env file. Which settings are required is decided by the configuration (see Setti
 
 ### Configuration
 
-All settings can also be provided via environment variables with the `SENTENTIA_` prefix:
+The service starts from the `.env` file of the working directory without arguments: it is enough to
+put the required settings into the file and run `sententia`. Every setting can also be provided via
+environment variables with the `SENTENTIA_` prefix or as a command-line override.
 
-| Variable                 | Maps to        | Default      |
-|--------------------------|----------------|--------------|
-| `SENTENTIA_DATA_DIR`     | `data_dir`     | —            |
-| `SENTENTIA_INDEX_PATH`   | `index_path`   | in-memory    |
-| `SENTENTIA_LLM_PROTOCOL` | `llm_protocol` | *(required)* |
-| `SENTENTIA_LLM_URL`      | `llm_url`      | *(required)* |
-| `SENTENTIA_LLM_MODEL`    | `llm_model`    | *(required)* |
-| `SENTENTIA_LLM_TOKEN`    | `llm_token`    | —            |
-| `SENTENTIA_MCP`          | `mcp`          | `false`      |
-| `SENTENTIA_HOST`         | `host`         | `0.0.0.0`    |
-| `SENTENTIA_PORT`         | `port`         | `8000`       |
+| Variable                         | Field                   | Default                                     | Notes                                              |
+|----------------------------------|-------------------------|---------------------------------------------|----------------------------------------------------|
+| `SENTENTIA_DATA_DIR`             | `data_dir`              | —                                           | Required; an existing directory, empty allowed     |
+| `SENTENTIA_INDEX_PATH`           | `index_path`            | `None`                                      | `None` — the index lives in memory                 |
+| `SENTENTIA_LLM_PROTOCOL`         | `llm_protocol`          | —                                           | Required; `openai`, `anthropic`, `ollama`          |
+| `SENTENTIA_LLM_URL`              | `llm_url`               | —                                           | Required                                           |
+| `SENTENTIA_LLM_MODEL`            | `llm_model`             | —                                           | Required                                           |
+| `SENTENTIA_LLM_TOKEN`            | `llm_token`             | `None`                                      | Required for `anthropic`                           |
+| `SENTENTIA_MCP`                  | `mcp`                   | `False`                                     | `True` — MCP server instead of the REST API        |
+| `SENTENTIA_HOST`                 | `host`                  | `"0.0.0.0"`                                 |                                                    |
+| `SENTENTIA_PORT`                 | `port`                  | `8000`                                      | 1–65535                                            |
+| `SENTENTIA_REFRESH_INTERVAL`     | `refresh_interval`      | `60`                                        | Seconds; `0` — no refresh in the background        |
+| `SENTENTIA_INDEX_CODE_BLOCKS`    | `index_code_blocks`     | `True`                                      |                                                    |
+| `SENTENTIA_CHUNK_SIZE`           | `chunk_size`            | `600`                                       | Greater than 0                                     |
+| `SENTENTIA_CHUNK_OVERLAP`        | `chunk_overlap`         | `60`                                        | 0 or greater, less than the chunk size             |
+| `SENTENTIA_EMBEDDER_MODEL`       | `embedder_model`        | `"intfloat/multilingual-e5-base"`           |                                                    |
+| `SENTENTIA_PASSAGE_PREFIX`       | `passage_prefix`        | `"passage: "`                               | May be empty; trailing space is part of the value  |
+| `SENTENTIA_QUERY_PREFIX`         | `query_prefix`          | `"query: "`                                 | May be empty; trailing space is part of the value  |
+| `SENTENTIA_EXCLUDE_DIR_SUFFIXES` | `exclude_dir_suffixes`  | empty                                       | Comma-separated                                    |
+| `SENTENTIA_MCP_TITLE`            | `mcp_title`             | `"Sententia"`                               |                                                    |
+| `SENTENTIA_MCP_INSTRUCTIONS`     | `mcp_instructions`      | English default text                        | Replaces the default completely                    |
+| `SENTENTIA_MCP_WEBSITE_URL`      | `mcp_website_url`       | `"https://qarium.github.io/sententia/"`     | http or https                                      |
+| `SENTENTIA_MCP_ICONS`            | `mcp_icons`             | `None`                                      | Comma-separated URLs                               |
+| `SENTENTIA_MCP_JSON_RESPONSE`    | `mcp_json_response`     | `True`                                      |                                                    |
+| `SENTENTIA_MCP_STATELESS_HTTP`   | `mcp_stateless_http`    | `True`                                      |                                                    |
+| `SENTENTIA_MCP_PATH`             | `mcp_path`              | `"/mcp"`                                    | Starts with `/`                                    |
+| `SENTENTIA_ASK_TOP`              | `ask_top`               | `10`                                        | 1 or greater                                       |
+| `SENTENTIA_RAG_PROMPT`           | `rag_prompt`            | Default prompt template                     | Placeholders `{context}`, `{query}`, `{fallback}`  |
+| `SENTENTIA_RAG_NO_ANSWER`        | `rag_no_answer`         | `"Недостаточно данных для ответа на данный вопрос"` |                                      |
+| `SENTENTIA_LLM_TIMEOUT`          | `llm_timeout`           | `30`                                        | Seconds; greater than 0                            |
+| `SENTENTIA_LLM_MAX_TOKENS`       | `llm_max_tokens`        | `None`                                      | Greater than 0 when set                            |
+| `SENTENTIA_LLM_ATTEMPTS`         | `llm_attempts`          | `3`                                         | 1 or greater                                       |
+| `SENTENTIA_LOG_LEVEL`            | `log_level`             | `"INFO"`                                    | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`    |
+| `SENTENTIA_LOG_FORMAT`           | `log_format`            | `"json"`                                    | `json` or `text`                                   |
 
-Settings can also be loaded from a `.env` file (default) or a custom file via `--env-file`.
+A value that is not set falls back to the next source; an empty value counts as not set — except for
+the two prefixes, where an empty value means that no prefix is used. The rules of the env file and
+the form of an error message are described in the [configuration guide](docs/configuration.md).
 
 **Priority:** CLI arguments > ENV variables > env-file > defaults.
 

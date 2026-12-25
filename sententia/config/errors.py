@@ -10,9 +10,14 @@ class SententiaConfigError(Exception):
         Args:
             message: Every failure of the configuration, one per line, in the order of the settings.
         """
-        raise NotImplementedError
+        super().__init__(message)
+        self.message = message
 
     @property
     def message(self) -> str:
         """Text of the error. It mirrors the constructor parameter."""
-        raise NotImplementedError
+        return self._message
+
+    @message.setter
+    def message(self, value: str) -> None:
+        self._message = value
