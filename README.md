@@ -88,6 +88,19 @@ Settings can also be loaded from a `.env` file (default) or a custom file via `-
 
 **Priority:** CLI arguments > ENV variables > env-file > defaults.
 
+### Logs
+
+The service writes structured logs: one JSON object per record on the error stream. Every record
+carries the fixed fields `time`, `level`, `logger` and `message`, plus one field per contextual
+value:
+
+```json
+{"time": "2026-12-24T16:33:14+00:00", "level": "INFO", "logger": "sententia.observability.records", "message": "request completed", "operation": "search", "top": 10, "results": 3, "duration_ms": 42}
+```
+
+Every request gets one record at INFO — `request completed`, or `request failed` when the request
+ends with an expected failure. The text of a query is written at DEBUG only.
+
 ## Reference
 
 ### REST API
