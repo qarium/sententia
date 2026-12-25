@@ -223,9 +223,43 @@ Response:
 
 A file that is not found — missing, outside the knowledge base, in an excluded directory, with another extension or not valid UTF-8 — answers 404 with the text of the error; a file that cannot be read answers 403 (`Access denied: <path>`).
 
+### Health
+
+```
+GET /health
+```
+
+The health endpoint answers with the status 200 whatever the report says — in both modes, REST and MCP, on the same host and port, without authentication:
+
+```json
+{"status": "ok", "last_save_error": null, "chunks": 156, "stale": false, "checked_at": "2026-12-24T16:33:14+00:00"}
+```
+
+| Field | Meaning |
+|-------|---------|
+| `status` | `ok`, or `degraded` since a failed save of the index until a save succeeds |
+| `last_save_error` | The text of the last failed save of the index; `null` — none |
+| `chunks` | The number of chunks of the index in use |
+| `stale` | Whether the knowledge base changed since the index was built |
+| `checked_at` | The time of the last staleness check in UTC, ISO 8601 |
+
+The answer describes the state as it was at the last check — it never waits for a rebuild of the index or for another request.
+
 ### MCP Tools
 
-Launch with `--mcp` flag to expose tools via Model Context Protocol.
+Launch with `--mcp` flag to expose tools via Model Context Protocol. Transport: Streamable HTTP at
+the `/mcp` endpoint — the endpoint answers with JSON instead of a stream of events, and every
+request stands alone without a session (`SENTENTIA_MCP_PATH`, `SENTENTIA_MCP_JSON_RESPONSE`,
+`SENTENTIA_MCP_STATELESS_HTTP`). `GET /health` lives next to the endpoint on the same port.
+
+On connection a client learns the server metadata beside the name — title, instructions, website
+URL, version and icons (the `SENTENTIA_MCP_*` settings). An empty value is not passed to the
+client: the server tells only what is set; a version left empty reaches the client as `0.0.0`.
+
+Every tool carries its title and its hints — read-only, idempotent, closed world: the tools only
+read. An expected failure reaches the model with its text as a tool error (`LLM unavailable`,
+`File not found: <path>`, `Access denied: <path>`); any other failure stays private — the model
+receives only `Error executing tool <name>`.
 
 **`search`** — Search for relevant documents in the knowledge base.
 

@@ -92,3 +92,29 @@ Get file content by relative path.
 | 403 | The file cannot be read; `detail` is `Access denied: <path>` |
 
 The detail of an error is the same text an MCP client receives for the same failure.
+
+## GET /health
+
+Liveness of the service. The endpoint answers with the status 200 whatever the report says — a probe reads the body to learn the state. It is part of the application container: it answers in both modes, REST and MCP, on the same host and port, without authentication.
+
+**Response:**
+
+```json
+{
+  "status": "ok",
+  "last_save_error": null,
+  "chunks": 156,
+  "stale": false,
+  "checked_at": "2026-12-24T16:33:14+00:00"
+}
+```
+
+| Field | Meaning |
+|-------|---------|
+| `status` | `ok`, or `degraded` since a failed save of the index until a save succeeds |
+| `last_save_error` | The text of the last failed save of the index; `null` — none |
+| `chunks` | The number of chunks of the index in use |
+| `stale` | Whether the knowledge base changed since the index was built |
+| `checked_at` | The time of the last staleness check in UTC, ISO 8601 |
+
+The fields above are the report of the index of Sententia. The answer describes the state as it was at the last check — it never waits for a rebuild of the index or for another request.

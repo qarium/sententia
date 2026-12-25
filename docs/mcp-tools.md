@@ -1,8 +1,14 @@
 # MCP Tools
 
-The MCP Server is available when started with the `--mcp` flag. Transport: Streamable HTTP at the `/mcp` endpoint.
+The MCP server is available when started with the `--mcp` flag. Transport: Streamable HTTP — the client connects to `http://<host>:<port>/mcp` over HTTP, not via SSE.
 
-Clients connect via SSE to `http://<host>:<port>/mcp`.
+## Transport settings
+
+| Setting | Default | Meaning |
+|---------|---------|---------|
+| `SENTENTIA_MCP_PATH` | `"/mcp"` | Path of the MCP endpoint |
+| `SENTENTIA_MCP_JSON_RESPONSE` | `True` | JSON answers instead of a stream of events |
+| `SENTENTIA_MCP_STATELESS_HTTP` | `True` | Every request stands alone, without a session |
 
 ## Server metadata
 
@@ -17,6 +23,10 @@ On `initialize` a client learns about the server beside its name:
 | Icons | `SENTENTIA_MCP_ICONS` | `None` |
 
 The instructions guide the model that uses the server: search first, then ask, and read a full source page with files. An empty value is not passed to the client — the server tells only what is set; a version left empty reaches the client as `0.0.0`, and `SENTENTIA_MCP_ICONS` accepts a comma-separated list of `http` or `https` URLs.
+
+Every tool of the server carries its title and its hints. The title of each tool equals its name. The hints are the same for all three: read-only, idempotent, closed world — the tools only read the knowledge base, a repeated call has no additional effect, and no tool knows a world outside it.
+
+An expected failure of a tool — one its declaration names — reaches the model with its text as a tool error. Any other failure stays private: the model receives only the generic text `Error executing tool <name>`, and the traceback goes to the server log.
 
 ## search
 
@@ -108,3 +118,7 @@ The text of the file and its path as the tool received them.
 
     - `File not found: <path>` — the file is missing, outside the knowledge base, inside an excluded directory or not decodable. The model can react, for example by finding the right path through a search.
     - `Access denied: <path>` — the file exists but cannot be read.
+
+## Health
+
+`GET /health` lives next to the MCP endpoint on the same host and port — it is not part of the MCP protocol and never requires authorization. The answer is HTTP 200 whatever the report says, and it never waits for a rebuild or for another request; the fields of the report are described in the [REST API guide](rest-api.md#get-health).
