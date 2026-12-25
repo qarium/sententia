@@ -13026,14 +13026,14 @@ From the environment to an HTTP answer: the entry point runs with the call to uv
 
 **CRITICAL: `CODEMANIFEST` files — read-only contract definitions. Do NOT modify them. If implementation does not match the contract, fix the implementation — never fix the contract.**
 
-- [ ] **STEP 0 — DECLARATION**: state task 25 «Integration tests: the standalone service in REST mode, end to end». Confirm that Tasks 1–24 are complete.
-- [ ] Create `tests/test_integration.py` with «Tests» below — 7 scenarios, 7 cases: the helpers and fixtures of the registry and every scenario exactly as given.
-- [ ] The scenarios call the entry point through the fixtures `rest_service` and `service_env` of the file and ask for `restore_logging`: the service applies its logging configuration to the whole process, and the fixture puts every logger back afterwards.
-- [ ] **Evaluate**: `python -m pytest tests/test_integration.py -q` — every scenario passes; a failure is fixed in the implementation of the cell it exposes, never in the scenario (R2).
-- [ ] **Run the whole suite**: `python -m pytest tests/ -x` — every scenario passes.
-- [ ] **Documentation**: `docs/rest-api.md`: read the page once more against the scenarios — search, ask, files and health answer through the whole assembly as documented.
-- [ ] **Lint gate (R3)**: `python -m ruff format sententia/ tests/ --exclude '*.md'`; `python -m ruff check sententia/ tests/`; `python -m ruff format --check sententia/ tests/ --exclude '*.md'` — all three exit with code 0.
-- [ ] **Completion**: every checkbox of task 25 is `[x]`; the commit follows (`feat: integration tests: the standalone service in REST mode, end to end`).
+- [x] **STEP 0 — DECLARATION**: state task 25 «Integration tests: the standalone service in REST mode, end to end». Confirm that Tasks 1–24 are complete.
+- [x] Create `tests/test_integration.py` with «Tests» below — 7 scenarios, 7 cases: the helpers and fixtures of the registry and every scenario exactly as given.
+- [x] The scenarios call the entry point through the fixtures `rest_service` and `service_env` of the file and ask for `restore_logging`: the service applies its logging configuration to the whole process, and the fixture puts every logger back afterwards.
+- [x] **Evaluate**: `python -m pytest tests/test_integration.py -q` — every scenario passes; a failure is fixed in the implementation of the cell it exposes, never in the scenario (R2).
+- [x] **Run the whole suite**: `python -m pytest tests/ -x` — every scenario passes.
+- [x] **Documentation**: `docs/rest-api.md`: read the page once more against the scenarios — search, ask, files and health answer through the whole assembly as documented.
+- [x] **Lint gate (R3)**: `python -m ruff format sententia/ tests/ --exclude '*.md'`; `python -m ruff check sententia/ tests/`; `python -m ruff format --check sententia/ tests/ --exclude '*.md'` — all three exit with code 0.
+- [x] **Completion**: every checkbox of task 25 is `[x]`; the commit follows (`feat: integration tests: the standalone service in REST mode, end to end`).
 
 #### Cross-cell flows of the design (verbatim)
 
