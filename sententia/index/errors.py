@@ -10,9 +10,10 @@ class IndexBuildError(Exception):
         Args:
             message: What failed, in a text for the operator; when the model is concerned, the text names the model.
         """
-        raise NotImplementedError
+        self._message = message
+        super().__init__(message)
 
     @property
     def message(self) -> str:
         """Text of the error. It mirrors the constructor parameter."""
-        raise NotImplementedError
+        return self._message
