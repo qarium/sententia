@@ -1,8 +1,10 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from time import monotonic
+from typing import TYPE_CHECKING
 
 from ...endpoints import MCPTool
+from ...observability import log_request
 from .models import SearchToolResult
 
 if TYPE_CHECKING:
@@ -10,32 +12,46 @@ if TYPE_CHECKING:
 
 
 class SearchTool(MCPTool):
-    """MCP tool for semantic search over indexed documents."""
+    """MCP tool search — semantic search over the knowledge base."""
 
     name = "search"
     description = "Search for relevant documents in the knowledge base"
 
-    def __init__(self, index: Index, **kwargs: Any) -> None:
-        """Initialize search tool.
+    def __init__(self, index: Index) -> None:
+        """Take the index the search runs on.
 
         Args:
-            index: Index instance for semantic search.
-            **kwargs: Additional keyword arguments passed to MCPTool.
+            index: The index the search runs on.
         """
-        super().__init__(**kwargs)
-
         self._index = index
 
     def execute(self, query: str, top: int = 10) -> list[SearchToolResult]:
-        """Execute semantic search and return matching documents.
+        """Search the knowledge base.
+
+        The query text is passed to the index as it is — the index puts its own prefix.
+        An empty search gives an empty list; the SDK turns every result into a text
+        block of compact JSON.
 
         Args:
-            query: Search query text.
-            top: Number of top results to return.
+            query: Text of the search.
+            top: Maximum number of results.
 
         Returns:
-            List of search results with text, source, and score.
+            The results of the search, sorted by score from the highest.
         """
-        raw = self._index.search(query, top)
+        started_at = monotonic()
 
-        return [SearchToolResult(text=item["text"], source=item["source"], score=item["score"]) for item in raw]
+        raw = self._index.search(query, top)
+        results = [SearchToolResult(text=item["text"], source=item["source"], score=item["score"]) for item in raw]
+
+        log_request(
+            "search",
+            {"top": top},
+            started_at,
+            results=len(results),
+            query=query,
+            best_score=results[0].score if results else None,
+            response=results,
+        )
+
+        return results

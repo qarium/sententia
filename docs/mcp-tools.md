@@ -6,14 +6,18 @@ Clients connect via SSE to `http://<host>:<port>/mcp`.
 
 ## search
 
-Semantic document search.
+Semantic search over the knowledge base.
 
-**Parameters:**
+**Title:** `search` — equal to the name.
+
+**Hints:** read-only, idempotent, closed world — the tool only reads, can be repeated without effect and knows no world outside the knowledge base.
+
+**Arguments:**
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `query` | `str` | — | Search query text |
-| `top` | `int` | `10` | Number of results to return |
+| `query` | `str` | — | Text of the search |
+| `top` | `int` | `10` | Maximum number of results |
 
 **Result:**
 
@@ -26,6 +30,8 @@ Semantic document search.
   }
 ]
 ```
+
+The results are ordered by `score`, from the highest (the cosine similarity). A search that finds nothing gives `[]`.
 
 ## ask
 
