@@ -13224,14 +13224,14 @@ From the environment to what an MCP client receives: the entry point runs in MCP
 
 **CRITICAL: `CODEMANIFEST` files — read-only contract definitions. Do NOT modify them. If implementation does not match the contract, fix the implementation — never fix the contract.**
 
-- [ ] **STEP 0 — DECLARATION**: state task 26 «Integration tests: the standalone service in MCP mode, end to end». Confirm that Tasks 1–25 are complete.
-- [ ] Create `tests/test_mcp_integration.py` with «Tests» below — 7 scenarios, 7 cases: the helpers and fixtures of the registry and every scenario exactly as given.
-- [ ] The scenarios call the entry point through the fixture `mcp_service` and ask for `restore_logging` — the logging configuration of the service is applied to the whole process and the fixture puts every logger back. The helper `run` of the file runs a coroutine of the in-process client on a fresh event loop.
-- [ ] **Evaluate**: `python -m pytest tests/test_mcp_integration.py -q` — every scenario passes; a failure is fixed in the implementation of the cell it exposes, never in the scenario (R2).
-- [ ] **Run the whole suite**: `python -m pytest tests/ -x` — every scenario passes.
-- [ ] **Documentation**: `docs/mcp-tools.md`: read the page once more against the scenarios — the transport, the metadata and the tool errors are documented as the scenarios show them.
-- [ ] **Lint gate (R3)**: `python -m ruff format sententia/ tests/ --exclude '*.md'`; `python -m ruff check sententia/ tests/`; `python -m ruff format --check sententia/ tests/ --exclude '*.md'` — all three exit with code 0.
-- [ ] **Completion**: every checkbox of task 26 is `[x]`; the commit follows (`feat: integration tests: the standalone service in MCP mode, end to end`).
+- [x] **STEP 0 — DECLARATION**: state task 26 «Integration tests: the standalone service in MCP mode, end to end». Confirm that Tasks 1–25 are complete.
+- [x] Create `tests/test_mcp_integration.py` with «Tests» below — 7 scenarios, 7 cases: the helpers and fixtures of the registry and every scenario exactly as given.
+- [x] The scenarios call the entry point through the fixture `mcp_service` and ask for `restore_logging` — the logging configuration of the service is applied to the whole process and the fixture puts every logger back. The helper `run` of the file runs a coroutine of the in-process client on a fresh event loop.
+- [x] **Evaluate**: `python -m pytest tests/test_mcp_integration.py -q` — every scenario passes; a failure is fixed in the implementation of the cell it exposes, never in the scenario (R2).
+- [x] **Run the whole suite**: `python -m pytest tests/ -x` — every scenario passes.
+- [x] **Documentation**: `docs/mcp-tools.md`: read the page once more against the scenarios — the transport, the metadata and the tool errors are documented as the scenarios show them.
+- [x] **Lint gate (R3)**: `python -m ruff format sententia/ tests/ --exclude '*.md'`; `python -m ruff check sententia/ tests/`; `python -m ruff format --check sententia/ tests/ --exclude '*.md'` — all three exit with code 0.
+- [x] **Completion**: every checkbox of task 26 is `[x]`; the commit follows (`feat: integration tests: the standalone service in MCP mode, end to end`).
 
 #### Cross-cell flows of the design (verbatim)
 
