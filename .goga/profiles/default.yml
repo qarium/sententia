@@ -57,7 +57,7 @@ stages:
     agent: *default-agent
     env:
       <<: *default-env
-      ANTHROPIC_DEFAULT_OPUS_MODEL: "glm-5.4[1m]"
+      ANTHROPIC_DEFAULT_OPUS_MODEL: "glm-5.3-flash"
   apply-architecture:
     agent: *default-agent
     env:
@@ -72,7 +72,7 @@ stages:
     agent: *default-agent
     env:
       <<: *default-env
-      ANTHROPIC_DEFAULT_OPUS_MODEL: "glm-5.4[1m]"
+      ANTHROPIC_DEFAULT_OPUS_MODEL: "glm-5.3-flash"
   coding-plan:
     agent: *default-agent
     env:
@@ -82,7 +82,7 @@ stages:
     agent: *default-agent
     env:
       <<: *default-env
-      ANTHROPIC_DEFAULT_OPUS_MODEL: "glm-5.4[1m]"
+      ANTHROPIC_DEFAULT_OPUS_MODEL: "glm-5.3-flash"
   commit-changes:
     agent: *default-agent
     env:
@@ -102,7 +102,7 @@ stages:
     agent: *default-agent
     env:
       <<: *default-env
-      ANTHROPIC_DEFAULT_OPUS_MODEL: "glm-5.4[1m]"
+      ANTHROPIC_DEFAULT_OPUS_MODEL: "glm-5.3-flash"
   contracts-review:
     agent: *default-agent
     env:
@@ -112,7 +112,7 @@ stages:
     agent: *default-agent
     env:
       <<: *default-env
-      ANTHROPIC_DEFAULT_OPUS_MODEL: "glm-5.4[1m]"
+      ANTHROPIC_DEFAULT_OPUS_MODEL: "glm-5.3-flash"
   testing:
     agent: *default-agent
     env:
