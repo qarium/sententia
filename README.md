@@ -63,7 +63,7 @@ env file. Which settings are required is decided by the configuration (see Setti
 |------------------|-------------------------------------------------------|--------------|
 | `DATA_DIR`       | Path to Markdown files directory                      | —            |
 | `--env-file`     | Path to env configuration file                        | `.env`       |
-| `--index-path`   | Path to FAISS index file (persisted)                  | in-memory    |
+| `--index-path`   | Path to the index file — one ZIP archive (persisted)  | in-memory    |
 | `--llm-protocol` | LLM provider: `openai`, `anthropic`, `ollama`         | —            |
 | `--llm-url`      | LLM API base URL (without `/v1` version path)         | —            |
 | `--llm-model`    | LLM model identifier                                  | —            |
