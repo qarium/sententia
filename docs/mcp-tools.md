@@ -57,7 +57,11 @@ Q&A with RAG pipeline.
 
 Read file content by path.
 
-**Parameters:**
+**Title:** `files` — equal to the name.
+
+**Hints:** read-only, idempotent, closed world — the tool only reads, can be repeated without effect and knows no world outside the knowledge base.
+
+**Arguments:**
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
@@ -72,5 +76,10 @@ Read file content by path.
 }
 ```
 
-!!! error "File not found"
-    Returns a tool error if the file is not found.
+The text of the file and its path as the tool received them.
+
+!!! error "Tool errors"
+    The model receives one of two tool errors:
+
+    - `File not found: <path>` — the file is missing, outside the knowledge base, inside an excluded directory or not decodable. The model can react, for example by finding the right path through a search.
+    - `Access denied: <path>` — the file exists but cannot be read.
