@@ -2,65 +2,76 @@ Usages:
   conventions: .goga/usages/conventions.md
 
 Annotations: |
-  Apply `conventions` for coding and testing standards.
+  Use `conventions` for code writing rules and testing.
+
+  This cell reads the command line of the service. Every argument is an optional override of a setting — nothing on the command line is mandatory.
+  The command line is one source of values; the settings themselves and their checks belong to the configuration.
 
 ---
 
 "ParseCliResult()":
   location: cli.py
   annotations: |
-    Data model representing the parsed CLI arguments.
-    Holds all parsed values and the env file path.
+    Values given on the command line.
 
-    Apply `conventions` for coding and testing standards.
+    A value that is None was not given and overrides nothing.
   properties:
-    "data_dir -> str": |
-      Path to the Markdown files directory.
+    "data_dir -> str | None": |
+      Path to the directory with the Markdown files.
     "env_file -> str | None": |
-      Path to the env file. When None, the system uses the default value.
+      Path to the env file. When None, the default env file is read.
     "index_path -> str | None": |
-      Path to the FAISS index file. When None, the system keeps the index in memory.
-    "llm_protocol -> str": |
-      LLM provider type: "openai", "anthropic", or "ollama".
-    "llm_url -> str": |
-      LLM provider API endpoint URL.
-    "llm_model -> str": |
+      Path to the file of the persisted index. When None, the setting decides between a persisted and an in-memory index.
+    "llm_protocol -> str | None": |
+      Protocol of the LLM provider: "openai", "anthropic", or "ollama".
+    "llm_url -> str | None": |
+      Base URL of the LLM API endpoint.
+    "llm_model -> str | None": |
       LLM model identifier.
     "llm_token -> str | None": |
-      API key. When None, the system reads the key from ENV or the env file.
+      API key. When None, the key comes from the environment or the env file.
     "mcp -> bool | None": |
-      MCP Server mode flag. When None, the system falls back to the config value.
+      MCP Server mode flag. When None, the setting decides the mode.
     "host -> str | None": |
-      Server bind address. When None, the system falls back to the config value.
+      Server bind address. When None, the setting decides.
     "port -> int | None": |
-      Server port. When None, the system falls back to the config value.
+      Server port. When None, the setting decides.
 
 "parse_cli_args(argv: list[str] | None = None) -> result:ParseCliResult":
   location: cli.py
   annotations: |
-    Parse CLI arguments into a structured result.
+    Read the command line into overrides of the settings.
 
-    `argv`: argument list. When None, the function reads sys.argv.
+    `argv`: argument list. When None, the routine reads sys.argv.
+    `result`: the values that were given; every other value is None.
 
-    Positional arguments:
-      data_dir — path to the Markdown files directory
+    Algorithm:
+    1. Read the positional directory and the options
+    2. Fill `result` with the values that were given
+    3. Report the result
 
     Options:
+      data_dir — path to the directory with the Markdown files
       --env-file — path to the env configuration file
-      --index-path — path to the FAISS index file
-      --llm-protocol — LLM provider type (openai, anthropic, ollama). Required.
-      --llm-url — LLM API endpoint URL. Required.
-      --llm-model — model identifier. Required.
+      --index-path — path to the file of the persisted index
+      --llm-protocol — LLM provider type: openai, anthropic, ollama
+      --llm-url — base URL of the LLM API
+      --llm-model — model identifier
       --llm-token — API key
-      --mcp — enable MCP Server mode
+      --mcp — run as an MCP server
       --host — server bind address
       --port — server port
 
-    Apply `conventions` for coding and testing standards.
+    Requirements:
+    - Without arguments the result is valid and every value is None
+    - A mistake on the command line — an unknown option, a value of a wrong type, a protocol outside the allowed ones — is reported by the parser and ends the program with the code 2
+    - No option exists for any other setting
+
+    Apply `conventions` for code and tests.
 
 ---
 
 Author: Goga
 CreatedAt: 08/06/26
 Description: |
-  CLI argument parsing. Result data model and parse function.
+  Command line of the service.

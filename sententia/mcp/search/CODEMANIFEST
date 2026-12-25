@@ -1,12 +1,19 @@
 Imports:
   - Types:
       - MCPTool
+    Usages:
+      - tool
     From: sententia/endpoints
   - Types:
       - Index
     Usages:
       - searching
     From: sententia/index
+  - Types:
+      - log_request
+    Usages:
+      - request_records
+    From: sententia/observability
 
 Usages:
   conventions: .goga/usages/conventions.md
@@ -14,54 +21,72 @@ Usages:
   hexagonal: .goga/usages/cooks/hexagonal.md
 
 Annotations: |
-  MCP tool providing semantic search over the knowledge base.
+  Use `conventions` for code writing rules and testing.
 
-  Apply `conventions` for coding and testing standards.
-  Apply the `hexagonal` practice to understand the adapter role.
-  Apply the `searching` practice to perform search and interpret result format.
+  This cell is the MCP tool of the search: it translates a call of search into a search of the index and the result into the result of the tool.
+  The cell holds no business logic — it converts data and writes the record of the request.
+  Apply `pydantic` for the result model and for the conversion of the data.
+  Apply `hexagonal` for the role of an adapter at the boundary of the protocol.
+  Apply `tool` for the contract of a tool.
+  Apply `searching` for the search and the form of its results.
+  Apply `request_records` for the record of a request.
 
 ---
 
 "SearchToolResult()":
   location: models.py
   annotations: |
-    Search result DTO for the MCP tool.
-    Implement using `pydantic` (conventions: kw_only=True, defaults).
+    One result of the search tool.
+
+    Apply `pydantic` for the model.
   properties:
-    text -> str: |
-      Text fragment content. Defaults to empty string.
-    source -> str: |
-      File path. Defaults to empty string.
-    score -> float: |
-      Relevance score. Defaults to 0.0.
+    "text -> str": |
+      Text of the chunk.
+    "source -> str": |
+      Path of the file the chunk comes from.
+    "score -> float": |
+      Relevance score — the cosine similarity.
 
 "MCPTool::SearchTool(index: Index)":
   location: search.py
   annotations: |
-    MCP tool adapter for semantic search.
+    MCP tool search — semantic search over the knowledge base.
 
-    `index`: an `Index` instance.
+    `index`: the index the search runs on.
 
-    Apply the `searching` practice for search operations.
+    Apply `tool` for the metadata a tool brings.
+    Apply `hexagonal` for the role of the tool.
+    Apply `searching` for the search.
   properties:
-    name -> str: |
+    "name -> str": |
       "search"
-    description -> str: |
+    "description -> str": |
       "Search for relevant documents in the knowledge base"
   methods:
     "execute(query: str, top: int = 10) -> results:list[SearchToolResult]": |
-      Execute semantic search and return relevant fragments.
+      Search the knowledge base.
 
-      `query`: the search query text.
-      `top`: the maximum number of results to return.
+      `query`: text of the search.
+      `top`: maximum number of results.
+      `results`: the results of the search, sorted by score from the highest.
 
-      `results`: a list of `SearchToolResult` entries sorted by descending score.
+      Algorithm:
+      1. Note the start of the request
+      2. Search the index with the query and the number of the call
+      3. Convert the results into the result models
+      4. Write the record of the request with `log_request`
 
-      Apply the `searching` practice to execute search.
+      Requirements:
+      - The type annotations of the parameters and of the result are part of the contract — the MCP server derives the schema of the tool from them
+      - The record carries the number of results asked for, the number found and the best score
+
+      Apply `searching` for the search.
+      Apply `pydantic` for the conversion.
+      Apply `request_records` for the record.
 
 ---
 
 Author: Goga
 CreatedAt: 16/05/26
 Description: |
-  MCP search tool — search.
+  MCP tool of the search.

@@ -1,19 +1,22 @@
 Imports:
   - Types:
       - MCPTool
+    Usages:
+      - tool
     From: sententia/endpoints
   - Types:
-      - Index
-    From: sententia/index
-  - Types:
-      - OpenaiProvider
-      - AnthropicProvider
+      - RagPipeline
     Usages:
-      - llm_generating
-    From: sententia/llm
-  - Usages:
       - asking
     From: sententia/rag
+  - Types:
+      - LLMProviderError
+    From: sententia/llm/provider
+  - Types:
+      - log_request
+    Usages:
+      - request_records
+    From: sententia/observability
 
 Usages:
   conventions: .goga/usages/conventions.md
@@ -21,56 +24,82 @@ Usages:
   hexagonal: .goga/usages/cooks/hexagonal.md
 
 Annotations: |
-  This cell implements an MCP tool for question-answering using RAG.
+  Use `conventions` for code writing rules and testing.
 
-  Apply `conventions` for coding and testing standards.
-  Apply the `hexagonal` practice to understand the adapter role in this cell.
-  Apply the `asking` practice to execute the RAG pipeline.
-  Apply the `llm_generating` practice for LLM provider interaction patterns.
+  This cell is the MCP tool ask: it translates a call of ask into a question to the RAG pipeline and the answer into the result of the tool.
+  The cell holds no business logic — it converts data, writes the record of the request and describes the failure the tool expects.
+  Apply `pydantic` for the result model and for the conversion of the data.
+  Apply `hexagonal` for the role of an adapter at the boundary of the protocol.
+  Apply `tool` for the contract of a tool and its expected failures.
+  Apply `asking` for the question to the RAG pipeline.
+  Apply `request_records` for the record of a request.
 
 ---
 
 "AskToolResult()":
   location: models.py
   annotations: |
-    Pydantic model representing the result of the ask MCP tool.
-    Implement using `pydantic` (conventions: kw_only=True, field defaults).
-  properties:
-    answer -> str: |
-      Generated answer text. Defaults to empty string.
-    sources -> list: |
-      List of source file references. Defaults to empty list.
+    Result of the ask tool — the answer to one question.
 
-"MCPTool::AskTool(index: Index, llm_provider: OpenaiProvider | AnthropicProvider, top: int = 10)":
+    Apply `pydantic` for the model.
+  properties:
+    "answer -> str": |
+      Text of the answer, or the no-data text when the knowledge base has no data.
+    "sources -> list[str]": |
+      Paths of the files the answer is based on; empty when there is no data.
+
+"MCPTool::AskTool(rag: RagPipeline)":
   location: ask.py
   annotations: |
-    MCP tool for question-answering via RAG.
+    MCP tool ask — answers a question from the knowledge base.
 
-    `index`: `Index` instance for chunk retrieval.
-    `llm_provider`: LLM provider — `OpenaiProvider` or `AnthropicProvider`.
-    `top`: the number of context chunks to retrieve. Defaults to 10.
+    `rag`: the RAG pipeline that answers.
 
-    Apply the `asking` practice to execute the RAG pipeline.
-    Apply the `hexagonal` practice to understand the adapter role.
+    The tool expects one failure: an unavailable LLM.
+
+    Apply `tool` for the metadata of a tool and for its expected failures.
+    Apply `hexagonal` for the role of the tool.
+    Apply `asking` for the call of the pipeline.
   properties:
-    name -> str: |
+    "name -> str": |
       "ask"
-    description -> str: |
+    "description -> str": |
       "Ask a question and get an answer based on indexed documents"
   methods:
     "execute(query: str, top: int | None = None) -> result:AskToolResult": |
-      Question-answering via RAG.
+      Answer a question.
 
-      `query`: user question text.
-      `top`: context chunk count override.
-             When None, falls back to the constructor default.
-      `result`: `AskToolResult` containing answer and sources.
+      `query`: the question.
+      `top`: number of context chunks. None — the number the pipeline is configured with.
+      `result`: the answer and its sources.
 
-      Apply the `asking` practice to execute the RAG pipeline.
+      Algorithm:
+      1. Note the start of the request
+      2. Ask the RAG pipeline — with the number of context chunks of the call when it is set
+      3. Convert the answer into the result model
+      4. Write the record of the request with `log_request`
+
+      Requirements:
+      - A question with no data is a regular result — the no-data text and no source
+      - An unavailable LLM — `LLMProviderError` — leaves the tool as it is, after the failure is written to the record of the request
+      - The type annotations of the parameters and of the result are part of the contract — the MCP server derives the schema of the tool from them
+
+      Apply `asking` for the call of the pipeline.
+      Apply `pydantic` for the conversion.
+      Apply `request_records` for the record.
+
+    "expected_failure(error: Exception) -> text:str | None": |
+      Name the failure the tool expects.
+
+      `error`: the failure raised when the tool is executed.
+      `text`: "LLM unavailable" for `LLMProviderError`; None for any other failure.
+
+      Requirements:
+      - The text is written for the model and says that the question cannot be answered now
 
 ---
 
 Author: Goga
 CreatedAt: 16/05/26
 Description: |
-  Ask MCP tool for question-answering with RAG.
+  MCP tool of the question answering.

@@ -13,9 +13,9 @@ Usages:
   conventions: .goga/usages/conventions.md
 
 Annotations: |
-  API cell facade. Re-export REST resources.
+  Use `conventions` for code writing rules and testing.
 
-  Apply `conventions` for coding and testing standards.
+  This cell is the facade of the REST adapters: it gives the consumer the three resources of the service.
 
 ---
 
@@ -28,4 +28,4 @@ Annotations: |
 Author: Goga
 CreatedAt: 16/05/26
 Description: |
-  API adapter facade. Re-export REST resources.
+  Access to the REST resources of the service.

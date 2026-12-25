@@ -1,6 +1,7 @@
 Imports:
   - Types:
       - SententiaConfig
+      - SententiaConfigError
     Usages:
       - configuration
     From: sententia/config
@@ -10,90 +11,120 @@ Imports:
     Usages:
       - cli
     From: sententia/cli
+  - Types:
+      - build_logging_config
+      - apply_logging_config
+    Usages:
+      - logging_setup
+    From: sententia/observability
+  - Types:
+      - Storage
+    Usages:
+      - reading
+    From: sententia/storage
+  - Types:
+      - Index
+      - IndexSettings
+      - IndexBuildError
+    Usages:
+      - indexing
+      - index_file
+    From: sententia/index
+  - Types:
+      - OpenaiProvider
+      - AnthropicProvider
+    Usages:
+      - openai_provider
+      - anthropic_provider
+    From: sententia/llm
+  - Types:
+      - RagPipeline
+    Usages:
+      - asking
+    From: sententia/rag
+  - Types:
+      - SententiaApp
+      - McpServerInfo
+    Usages:
+      - app
+      - running
+      - health
+    From: sententia/app
   - Usages:
       - tool
       - resource
     From: sententia/endpoints
   - Usages:
+      - search_resource
       - ask_resource
       - files_resource
-      - search_resource
     From: sententia/api
-  - Types:
-      - SententiaApp
-    Usages:
-      - running
-      - app
-    From: sententia/app
-  - Usages:
-      - indexing
-    From: sententia/index
-  - Usages:
-      - openai_provider
-      - anthropic_provider
-    From: sententia/llm
   - Usages:
       - search_tool
       - ask_tool
       - files_tool
     From: sententia/mcp
-  - Usages:
-      - reading
-    From: sententia/storage
 
 Usages:
   conventions: .goga/usages/conventions.md
+  logging: .goga/usages/cooks/logging.md
 
 Annotations: |
-  Apply `conventions` for coding and testing standards.
+  Use `conventions` for code writing rules and testing.
 
-  This is the root cell of the Sententia service.
-  This cell owns the application entry point — the main routine.
-  This cell serves as the assembly point: it creates all components and launches the application.
-  Reference the `running` practice for the application startup procedure.
-  Reference the `app` practice from sententia/app for application parameters.
-  Reference the `configuration` practice from sententia/config for the configuration creation procedure.
-  Reference the `cli` practice for the CLI argument parsing procedure.
+  This is the root cell of the Sententia service. It owns the entry point — the routine that assembles the service from its cells and starts it.
+  The cell creates every component from one configuration and hands each component what it needs; it holds no logic of the domain itself.
+  A failure at the start reaches the operator as one clear message and a non-zero exit code — never as a traceback.
+  Apply `configuration` for the settings.
+  Apply `logging_setup` for the logs of the standalone service.
+  Apply `logging` for the records of the start.
+  Apply `indexing`, `asking`, `openai_provider` and `anthropic_provider` for creating the components of the domain.
+  Apply `app`, `running` and `health` for the container.
+  Apply `resource` and `tool` for the registration of the endpoints.
 
 ---
 
 "main(argv: list[str] | None = None) -> void:None":
   location: __main__.py
   annotations: |
-    Application entry point and assembly routine.
+    Entry point of the standalone service: it assembles the service and runs it until it stops.
 
-    `argv`: a list of CLI arguments. When None, the routine uses sys.argv.
+    `argv`: command-line arguments. When None, the routine reads sys.argv.
 
     Algorithm:
-    1. The routine invokes `parse_cli_args` and receives a `ParseCliResult`
-    2. The routine builds cli_overrides from `ParseCliResult`
-    3. The routine creates a `SententiaConfig` using env_file and cli_overrides
-    4. The routine creates a file storage using the `reading` practice
-    5. The routine creates an index using the `indexing` practice
-    6. The routine creates an LLM provider based on the configuration (see protocol mapping below)
+    1. Read the command line with `parse_cli_args` and keep the `ParseCliResult`
+    2. Create the `SententiaConfig` from the env file and the overrides of the command line
+    3. Build the logging configuration from the log settings with `build_logging_config`, and apply it to the process with `apply_logging_config`
+    4. Warn about unknown variables of the settings, and write the record "service starting" with the mode and the main settings — without secrets
+    5. Read the version of the server from the metadata of the package; when it is unknown, take 0.0.0 and warn
+    6. Create the `Storage` with the excluded directories, the `IndexSettings` and the `Index`
+    7. Create the LLM provider for the protocol of the configuration — `OpenaiProvider` for openai and ollama, `AnthropicProvider` for anthropic
+    8. Create the `RagPipeline` with the prompt template, the no-data text and the default number of context chunks
+    9. Create the `SententiaApp` with the transport settings, the server metadata as `McpServerInfo`, the refresh of the index as the periodic job with its interval, and the health report of the index
+    10. Register the endpoints of the mode — REST resources, or MCP tools
+    11. Run the server with the host and the port of the configuration
+    12. After the server stops, close the LLM provider
 
-    Protocol-to-provider mapping:
-    - openai    → The routine creates an OpenaiProvider (apply `openai_provider`)
-    - ollama    → The routine creates an OpenaiProvider (apply `openai_provider`)
-    - anthropic → The routine creates an AnthropicProvider (apply `anthropic_provider`)
+    Failure at the start:
+    - An invalid configuration — `SententiaConfigError` — or an index that cannot be created — `IndexBuildError` — is reported: the message goes to the error stream, and the program ends with the code 1
 
-    --mcp=True mode:
-    The routine creates MCP tools using `search_tool`, `ask_tool`, `files_tool` practices
-    The routine creates a `SententiaApp` using the `running` practice
-    The routine registers tools using the `tool` practice and starts the MCP Server
+    Requirements:
+    - The service starts without command-line arguments when the required settings come from the environment or the env file
+    - The logging configuration is in effect before the first component is created, so that the records of the start have the form of the service
+    - The LLM token appears in no record
+    - A mistake on the command line ends the program with the code 2, as the parser does; any other failure at the start with the code 1
 
-    --mcp=False mode (default):
-    The routine creates REST resources using `search_resource`, `ask_resource`, `files_resource` practices
-    The routine creates a `SententiaApp` using the `running` practice
-    The routine registers resources using the `resource` practice and starts the FastAPI server
-
-    Apply the `configuration` practice from sententia/config for configuration creation.
-    Apply the `cli` practice for CLI argument parsing.
-    Apply the `running` practice for application creation, registration, and startup.
+    Apply `cli` for the overrides of the command line.
+    Apply `configuration` for the configuration.
+    Apply `logging_setup` for the logging configuration, and `logging` for the records of the start.
+    Apply `reading` for the storage, `indexing` and `index_file` for the index and its file, `asking` for the RAG pipeline, `openai_provider` and `anthropic_provider` for the LLM.
+    Apply `app`, `running` and `health` for the container.
+    Apply `resource`, `search_resource`, `ask_resource` and `files_resource` for the REST mode.
+    Apply `tool`, `search_tool`, `ask_tool` and `files_tool` for the MCP mode.
 
 ---
 
 Author: Goga
 CreatedAt: 16/05/26
 Description: |
-  Entry point of the Sententia service. Assembles and launches all components.
+  Entry point of the service.

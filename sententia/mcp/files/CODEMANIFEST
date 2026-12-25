@@ -1,12 +1,19 @@
 Imports:
   - Types:
       - MCPTool
+    Usages:
+      - tool
     From: sententia/endpoints
   - Types:
       - Storage
     Usages:
       - reading
     From: sententia/storage
+  - Types:
+      - log_request
+    Usages:
+      - request_records
+    From: sententia/observability
 
 Usages:
   conventions: .goga/usages/conventions.md
@@ -14,49 +21,80 @@ Usages:
   hexagonal: .goga/usages/cooks/hexagonal.md
 
 Annotations: |
-  MCP tool for reading file content.
+  Use `conventions` for code writing rules and testing.
 
-  Apply `conventions` for coding and testing standards.
-  Use the `hexagonal` practice to understand the adapter role.
-  Use the `reading` practice for file reading operations.
+  This cell is the MCP tool files: it translates a call of files into a read of one file of the knowledge base and the content into the result of the tool.
+  The cell holds no business logic — it converts data, writes the record of the request and describes the failures the tool expects.
+  Apply `pydantic` for the result model and for the conversion of the data.
+  Apply `hexagonal` for the role of an adapter at the boundary of the protocol.
+  Apply `tool` for the contract of a tool and its expected failures.
+  Apply `reading` for reading a file.
+  Apply `request_records` for the record of a request.
 
 ---
 
 "FilesToolResult()":
   location: models.py
   annotations: |
-    Result model for the files MCP tool.
-    Use `pydantic` for implementation (conventions: kw_only=True, defaults).
+    Result of the files tool — the content of one file.
+
+    Apply `pydantic` for the model.
   properties:
-    text -> str: |
-      The file content. Defaults to an empty string.
-    source -> str: |
-      The file path. Defaults to an empty string.
+    "text -> str": |
+      Text of the file.
+    "source -> str": |
+      Path of the file.
 
 "MCPTool::FilesTool(storage: Storage)":
   location: files.py
   annotations: |
-    MCP tool for reading file content.
+    MCP tool files — reads one file of the knowledge base.
 
-    `storage`: A `Storage` instance used for file reading.
+    `storage`: access to the files of the knowledge base.
+
+    The expected failures of the tool form a closed set: a file that is not available and a file that cannot be read.
+
+    Apply `tool` for the metadata of a tool and for its expected failures.
+    Apply `hexagonal` for the role of the tool.
+    Apply `reading` for reading a file.
   properties:
-    name -> str: |
+    "name -> str": |
       "files"
-    description -> str: |
+    "description -> str": |
       "Read file content by path"
   methods:
     "execute(path: str) -> result:FilesToolResult": |
-      Read file content.
+      Read one file.
 
-      `path`: A relative path to the target file.
-      `result`: A `FilesToolResult` containing text and source fields.
+      `path`: relative path of the file.
+      `result`: the text of the file and its path.
 
-      If the file is not found, raise FileNotFoundError.
-      If access is denied, raise PermissionError.
+      Algorithm:
+      1. Note the start of the request
+      2. Read the file through the storage
+      3. Convert the content into the result model
+      4. Write the record of the request with `log_request`
+
+      Requirements:
+      - A file that is not found or cannot be decoded raises the error of the storage; a file that cannot be read raises PermissionError
+      - Each expected failure is written to the record of the request before it is raised
+
+      Apply `reading` for the read.
+      Apply `pydantic` for the conversion.
+      Apply `request_records` for the record.
+
+    "expected_failure(error: Exception) -> text:str | None": |
+      Name the failures the tool expects.
+
+      `error`: the failure raised when the tool is executed.
+      `text`: "File not found: <path>" when `error` is FileNotFoundError or the error of the decoding — UnicodeDecodeError; "Access denied: <path>" when `error` is PermissionError; None for any other failure.
+
+      Requirements:
+      - The text is written for the model and lets it react — for example by finding the right path through a search
 
 ---
 
 Author: Goga
 CreatedAt: 16/05/26
 Description: |
-  The files MCP tool for file operations.
+  MCP tool of the files.

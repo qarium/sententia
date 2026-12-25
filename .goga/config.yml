@@ -16,6 +16,10 @@ lint:
     - build/
     - .venv/
 
+tools:
+  basic-build: latest
+  autonomous: latest
+
 codemanifest:
   usages:
     conventions: .goga/usages/conventions.md

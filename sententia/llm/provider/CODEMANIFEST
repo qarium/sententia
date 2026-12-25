@@ -1,39 +1,139 @@
 Usages:
   conventions: .goga/usages/conventions.md
+  httpx: .goga/usages/cooks/httpx.md
+  logging: .goga/usages/cooks/logging.md
 
 Annotations: |
-  Base LLM provider interface.
-  Concrete implementations (OpenAI, Anthropic and etc) mutate this type.
+  Use `conventions` for code writing rules and testing.
 
-  Apply `conventions` for coding and testing standards.
+  This cell defines how the service talks to an LLM API: one operation for the caller and the rules every provider keeps — reused connections, a bounded number of attempts, a limit on parallel requests.
+  A concrete provider is a specialization of `Provider`; it contributes one attempt against its API.
+  Apply `httpx` for the client the providers share, the timeout of a request and the classes of its failures.
+  Apply `logging` for the records of repeated attempts.
 
 ---
 
-"Provider(url: str, model: str, token: str | None = None)":
+"Provider(url: str, model: str, token: str | None = None, timeout: float = 30.0, max_attempts: int = 3, max_tokens: int | None = None)":
   location: provider.py
   annotations: |
-    Base LLM provider interface.
+    Base LLM provider — the contract of every provider and the behaviour they share.
 
-    `url`: base API endpoint URL of the provider (exclude version from the URL path).
-    `model`: model identifier (e.g. "gpt-4", "claude-3-sonnet", "llama3").
-    `token`: API authorization key. Optional — Ollama does not require authentication.
+    `url`: base URL of the API of the provider, without the version of the path.
+    `model`: identifier of the model.
+    `token`: key of the API. None — no authentication.
+    `timeout`: seconds the service waits for one answer of the API; greater than 0.
+    `max_attempts`: maximum number of attempts of one request; 1 or greater.
+    `max_tokens`: maximum number of tokens of the answer. None — the default of the provider.
+
+    Algorithm:
+    1. Keep the parameters of the provider
+    2. Open one connection pool that serves every request of the provider
+
+    Requirements:
+    - Connections are reused between requests; none is opened per request
+    - One provider serves several requests at once
+
+    Apply `httpx` for the connection pool.
   properties:
-    url -> str: |
-      Mirrors the "url" constructor parameter.
-    model -> str: |
-      Mirrors the "model" constructor parameter.
-    token -> str | None: |
-      Mirrors the "token" constructor parameter.
+    "url -> str": |
+      Base URL of the API. It mirrors the constructor parameter.
+    "model -> str": |
+      Identifier of the model. It mirrors the constructor parameter.
+    "token -> str | None": |
+      Key of the API. It mirrors the constructor parameter. A secret — it never appears in a log record.
+    "timeout -> float": |
+      Seconds the service waits for one answer. It mirrors the constructor parameter.
+    "max_attempts -> int": |
+      Maximum number of attempts of one request. It mirrors the constructor parameter.
+    "max_tokens -> int | None": |
+      Maximum number of tokens of the answer. It mirrors the constructor parameter.
+    "client -> Client":
+      Connection pool of the provider, shared by every request and read-only; a specializing provider sends its request through it.
   methods:
     "generate(prompt: str) -> answer:str": |
-      The generate method produces a response from the LLM based on the provided prompt.
+      Produce the answer of the LLM to one prompt.
 
-      `prompt`: full prompt text including system instruction and context.
-      `answer`: generated response text returned by the LLM.
+      `prompt`: complete text of the request to the model.
+      `answer`: text the model generated.
+
+      Algorithm:
+      1. Take one of the places reserved for LLM requests; when none is free, fail at once as after the last attempt
+      2. Start the time budget of the request on a monotonic clock — the larger of sixty seconds and the timeout of the provider
+      3. While attempts remain and time remains:
+         a. Ask for one attempt with the time that is left for it, at most the timeout of the provider
+         b. On a failure that can be repeated: write one warning with the number of the attempt, wait the pause, try again — the pause grows from one attempt to the next up to thirty seconds, and a wait asked by the API is honoured inside the time that remains
+         c. On any other failure: fail with it at once
+      4. Give the place back, whatever the outcome
+      5. On success report the answer; when the attempts or the time are used up, fail with `LLMProviderError` and the message "LLM unavailable"
+
+      Requirements:
+      - At most eight LLM requests of the process run at the same time, all providers together
+      - A request never holds its place longer than its time budget
+      - A timeout is not repeated; a status 429, a status of the 5xx family and a failed connection are
+      - Every repeated attempt is one warning; the token appears in no record
+
+      Apply `logging` for the warning of a repeated attempt.
+
+    "request(prompt: str, timeout: float) -> answer:str": |
+      One attempt against the API of the provider. Abstract — the specializing provider implements it.
+
+      `prompt`: complete text of the request to the model.
+      `timeout`: seconds this attempt may take in all.
+      `answer`: text the model generated.
+
+      Requirements:
+      - A success reports the answer
+      - A failure that can be repeated — a status 429, a status of the 5xx family, a failed connection — is reported as a repeatable `LLMProviderError`
+      - A timeout and every other failure are reported as an `LLMProviderError` that is not repeatable
+      - The token limit of the provider is sent when it is set, in the form the API knows
+      - One call is one attempt: the decision to try again is not made here
+
+      Apply `httpx` for the request, the timeout and the classes of the failures.
+
+    "close() -> void:None": |
+      Close the connection pool of the provider.
+
+      Requirements:
+      - After the call the provider holds no open connection
+      - The call can be repeated without harm
+
+"LLMProviderError(message: str, retryable: bool = False, retry_after: float | None = None)":
+  location: errors.py
+  annotations: |
+    Failure of a request to an LLM.
+
+    `message`: what failed, in a text for the operator — never the token.
+    `retryable`: True when the same request can succeed on another attempt — the API answered 429 or 5xx, or the connection failed.
+    `retry_after`: seconds the API asked to wait, when it did; None when it did not.
+
+    Requirements:
+    - A failure that leaves the provider after the last attempt, or a request that got no place, carries the message "LLM unavailable" and is not repeatable
+  properties:
+    "message -> str": |
+      Text of the failure. It mirrors the constructor parameter.
+    "retryable -> bool": |
+      Whether the request can be repeated. It mirrors the constructor parameter.
+    "retry_after -> float | None": |
+      Seconds to wait, when the API asked for a pause. It mirrors the constructor parameter.
+
+"retry_after_seconds(response: Any) -> seconds:float | None":
+  location: retry.py
+  annotations: |
+    Seconds the API asks to wait before the next attempt.
+
+    `response`: the answer of the API to one attempt.
+    `seconds`: a number of seconds; None when the API asks for no wait.
+
+    Algorithm:
+    1. Read the header Retry-After of `response`
+    2. A number is taken as seconds; an HTTP-date is taken as the seconds until that date
+    3. Without the header, or with a value of neither form, report None
+
+    Apply `httpx` for the header and its two forms.
 
 ---
 
 Author: Goga
 CreatedAt: 16/05/26
 Description: |
-  Base LLM provider interface.
+  Conversation with an LLM API.

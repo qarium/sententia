@@ -14,48 +14,89 @@ Imports:
 Usages:
   conventions: .goga/usages/conventions.md
   rag_prompt: |
-    Prompt construction rules for the LLM:
-
-    1. Preamble: "Use the following context to answer the question:"
-    2. Context block: texts of the top-ranked relevant chunks,
-       joined by double newline, enclosed in triple-backtick fences
-    3. Query block: the query text, enclosed in triple-backtick fences
-    4. Fallback directive: if the context is insufficient, respond with
-       "Insufficient data to answer this question"
+    Rules of the prompt template:
+    1. The placeholders {context}, {query} and {fallback} are replaced wherever they occur; any other braces are plain text
+    2. {context} — the texts of the context chunks, joined by a double newline
+    3. {query} — the text of the question; {fallback} — the no-data text
+    4. The default template is written in Russian and has four parts, in this order:
+       - a preamble that asks to answer the question from the context
+       - the context inside <context> and </context> tags
+       - the question inside <question> and </question> tags
+       - a directive to answer with the no-data text when the context is insufficient, and to answer in the language of the question
 
 Annotations: |
-  The cell implements a RAG pipeline: retrieve relevant chunks from the Index
-  and generate an LLM response.
+  Use `conventions` for code writing rules and testing.
 
-  Apply `conventions` for coding and testing standards.
-  Apply the `searching` practice for chunk retrieval.
-  Apply the `llm_generating` practice for LLM answer generation.
-  Apply the `rag_prompt` practice for prompt construction.
+  This cell answers a question from the knowledge base: it retrieves the chunks that match the question, builds one prompt from them, and asks the LLM.
+  A pipeline is configured once — with the index, the provider, the template of the prompt and the texts of the service — and answers any number of questions.
+  Apply `searching` for retrieving the chunks.
+  Apply `llm_generating` for the call of the LLM.
+  Apply `rag_prompt` for the template of the prompt.
 
 ---
 
-"ask(query: str, index: Index, llm_provider: Provider, top: int = 10) -> answer:dict":
+"RagPipeline(index: Index, llm_provider: Provider, prompt_template: str = DEFAULT_PROMPT_TEMPLATE, no_answer_text: str = DEFAULT_NO_ANSWER, default_top: int = 10)":
   location: rag.py
   annotations: |
-    End-to-end RAG pipeline: chunk retrieval → prompt assembly → LLM invocation.
+    RAG pipeline configured for one index and one LLM.
 
-    `query`: the user question text.
-    `index`: the Index instance for retrieving relevant chunks.
-    `llm_provider`: the configured LLM provider (`Provider`).
-    `top`: the number of context chunks to retrieve. Defaults to 10.
-    `answer`: {"answer": str, "sources": list[str]} — the LLM-generated response
-              and the list of unique source file paths.
+    `index`: the index the chunks come from.
+    `llm_provider`: the LLM that answers.
+    `prompt_template`: template of the prompt. Defaults to the template of the service.
+    `no_answer_text`: text given instead of an answer when the knowledge base has no data. Defaults to the phrase of the service.
+    `default_top`: number of context chunks for a question that sets no number; 1 or greater.
 
     Algorithm:
-      1. Retrieve relevant chunks using the `searching` practice
-      2. Concatenate chunk texts with double-newline separators
-      3. Assemble the prompt using the `rag_prompt` practice
-      4. Generate the response using the `llm_generating` practice
-      5. Extract unique source file paths from retrieved chunks, preserving insertion order
+    1. Check the template — it holds the placeholders {context} and {query}, and no other placeholder of this form; otherwise fail with ValueError
+    2. Keep the index, the provider, the template, the text and the number
+
+    Requirements:
+    - A template that breaks the rule is rejected when the pipeline is created
+    - A pipeline works with any `Provider`
+
+    Apply `rag_prompt` for the rule of the template.
+  methods:
+    "ask(query: str, top: int | None = None) -> answer:dict[str, Any]": |
+      Answer one question from the knowledge base.
+
+      `query`: text of the question.
+      `top`: number of context chunks. None — the default number of the pipeline.
+      `answer`: the keys "answer" and "sources" — the text of the answer, and the paths of the files the chunks came from: unique, in the order of the chunks.
+
+      Algorithm:
+      1. Retrieve the chunks that match the question
+      2. When no chunk is found, answer with the no-data text of the pipeline and no source — the LLM is not asked
+      3. Otherwise build the prompt from the chunks, the question and the template
+      4. Ask the LLM and report its answer with the sources
+
+      Requirements:
+      - Chunks are not filtered by score: the LLM is not asked only when the index is empty
+      - A failure of the LLM is not caught here
+
+      Apply `searching` for the retrieval.
+      Apply `rag_prompt` for building the prompt.
+      Apply `llm_generating` for the call of the LLM.
+
+"ask(query: str, index: Index, llm_provider: Provider, top: int = 10, prompt_template: str = DEFAULT_PROMPT_TEMPLATE, no_answer_text: str = DEFAULT_NO_ANSWER) -> answer:dict[str, Any]":
+  location: rag.py
+  annotations: |
+    Answer one question from the knowledge base in one call.
+
+    `query`: text of the question.
+    `index`: the index the chunks come from.
+    `llm_provider`: the LLM that answers.
+    `top`: number of context chunks.
+    `prompt_template`: template of the prompt. Defaults to the template of the service.
+    `no_answer_text`: text given instead of an answer when the knowledge base has no data. Defaults to the phrase of the service.
+    `answer`: the same result `RagPipeline` gives for the question.
+
+    Algorithm:
+    1. Configure a pipeline from the arguments
+    2. Answer the question through it
 
 ---
 
 Author: Goga
 CreatedAt: 16/05/26
 Description: |
-  RAG pipeline — retrieves relevant chunks and generates answers via LLM.
+  Answers to questions from the knowledge base.

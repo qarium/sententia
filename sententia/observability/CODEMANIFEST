@@ -1,0 +1,114 @@
+Usages:
+  conventions: .goga/usages/conventions.md
+  logging: .goga/usages/cooks/logging.md
+
+Annotations: |
+  Use `conventions` for code writing rules and testing.
+
+  This cell gives the service one shape of log records: the formatters, the logging configuration and the record of one request.
+  The cell depends on no other cell of the project.
+  Apply `logging` for loggers, contextual metadata, levels and the form of a logging configuration.
+  Every message is lowercase and carries a stable event name; a secret never appears in a record.
+
+---
+
+"JsonFormatter()":
+  location: records.py
+  annotations: |
+    JSON formatter of log records — the default form of the logs of the service.
+
+    Apply `logging` for the record and for the base class of a formatter.
+  methods:
+    "format(record: LogRecord) -> line:str": |
+      Render one log record as one JSON object.
+
+      `record`: one log record; the values passed as context become fields of the object.
+      `line`: one line of JSON with the fixed fields time, level, logger and message, one field per contextual value, and the text of an exception with its traceback as a field of its own.
+
+      Apply `logging` for the fixed fields of the object and for the values that have no JSON form.
+
+"TextFormatter()":
+  location: records.py
+  annotations: |
+    Text formatter of log records — a readable form for development, with the same information as the JSON one.
+
+    Apply `logging` for the record and for the base class of a formatter.
+  methods:
+    "format(record: LogRecord) -> line:str": |
+      Render one log record as one readable line.
+
+      `record`: one log record; the values passed as context are shown in the line.
+      `line`: time, level, logger, message, the contextual values and the text of an exception.
+
+      Apply `logging` for what a line carries.
+
+"build_logging_config(level: str, log_format: str) -> config:dict[str, Any]":
+  location: logging_config.py
+  annotations: |
+    Build the logging configuration of the service for one level and one format.
+
+    `level`: level of the loggers of the service — DEBUG, INFO, WARNING, ERROR or CRITICAL.
+    `log_format`: form of the records — "json" or "text".
+    `config`: a logging configuration ready to be applied to the whole process.
+
+    Algorithm:
+    1. Select `JsonFormatter` when `log_format` is json, `TextFormatter` when it is text
+    2. Give every logger of the service one handler to the error stream with this formatter and the level `level`
+    3. Give the loggers of third parties the same handler and the level WARNING
+    4. Keep the loggers that exist already
+
+    Requirements:
+    - The format acts on the whole process; the level acts on the loggers of the service only
+    - An unknown level or format is rejected
+
+    Apply `logging` for the form of a logging configuration.
+
+"apply_logging_config(config: dict[str, Any]) -> void:None":
+  location: logging_config.py
+  annotations: |
+    Apply a logging configuration to the whole process — once, before the first record that has to carry it.
+
+    `config`: a logging configuration; the one of the service or the one of a host.
+
+    Algorithm:
+    1. Apply the configuration to the root of the loggers of the process
+    2. Leave the loggers that exist already in place
+
+    Requirements:
+    - The configuration applies to every record of the process, the web server and the MCP SDK included
+    - A repeated call replaces the previous configuration completely
+
+    Apply `logging` for how a configuration is applied.
+
+"log_request(operation: str, params: dict[str, Any], started_at: float, *, results: int = 0, query: str | None = None, best_score: float | None = None, response: Any = None, error: str = '') -> void:None":
+  location: records.py
+  annotations: |
+    Write the records of one request at the boundary of a protocol — the same record for every protocol.
+
+    `operation`: name of the operation as the client sees it.
+    `params`: parameters of the request by name; they never contain the query text.
+    `started_at`: value of the monotonic clock taken when the request started.
+    `results`: number of items returned to the client.
+    `query`: text of the question or the search; written at DEBUG only.
+    `best_score`: score of the best search result; written at DEBUG only.
+    `response`: what is returned to the client; written at DEBUG only.
+    `error`: name of an expected failure of the request; empty when the request succeeded.
+
+    Algorithm:
+    1. Count the duration of the request from `started_at`
+    2. Write one record at INFO with the operation, `params`, `results`, the duration and — when set — `error`
+    3. Write one record at DEBUG with `query`, `best_score` and `response` that are set
+
+    Requirements:
+    - The text of a query never appears in the record at INFO
+    - The duration is written in milliseconds
+    - The event is "request completed", or "request failed" when `error` is set
+
+    Apply `logging` for the record, its contextual metadata and the naming of the event.
+
+---
+
+Author: Goga
+CreatedAt: 24/12/26
+Description: |
+  Log records of the service: their form, their configuration and the record of a request.

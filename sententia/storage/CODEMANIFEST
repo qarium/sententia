@@ -2,40 +2,57 @@ Usages:
   conventions: .goga/usages/conventions.md
 
 Annotations: |
-  This cell provides access to Markdown files within an indexed directory:
-  file listing and content retrieval.
+  Use `conventions` for code writing rules and testing.
 
-  Apply `conventions` for coding and testing standards.
+  This cell is the boundary of the knowledge base: it decides which files belong to the base and gives their content to the rest of the service.
+  Every access to a file goes through this cell — for indexing and for reading on request of a client.
 
 ---
 
-"Storage(directory_path: str)":
+"Storage(directory_path: str, exclude_dir_suffixes: list[str] | None = None)":
   location: storage.py
   annotations: |
-    File storage. Captures the root directory on instantiation.
+    Access to the Markdown files of one directory.
 
-    `directory_path`: absolute path to the root directory containing Markdown files.
+    `directory_path`: path to the root directory of the knowledge base.
+    `exclude_dir_suffixes`: suffixes of directory names. None — no directory is excluded.
 
+    Requirements:
+    - A directory at any depth whose name ends with one of the suffixes does not belong to the knowledge base, with all of its content
+    - A file is never matched by suffix: a name such as wiki.next.md is a regular file
+    - Only files with the extension .md belong to the knowledge base
+    - Text is read as UTF-8; the encoding is not detected
+    - A directory reached through a symbolic link is not entered; a link to a file inside the root is a regular file, a link to a file outside the root is not found
+    - A path never escapes the root directory
+  properties:
+    "exclude_dir_suffixes -> list[str]": |
+      Suffixes of the excluded directory names. It mirrors the constructor parameter; an empty list excludes nothing.
   methods:
-    "list_files() -> files:list": |
-      Recursively traverses the directory tree. Returns a list of relative paths
-      for all .md files within directory_path.
+    "list_files() -> files:list[str]": |
+      List the files of the knowledge base.
 
-      `files`: list of relative paths (e.g. ["docs/auth.md", "guide.md"]).
+      `files`: relative paths of every file of the base, outside the excluded directories.
 
-    "read_file(file_path: str) -> content:dict": |
-      Reads file content by relative path within the indexed directory.
+    "read_file(file_path: str) -> content:dict[str, str]": |
+      Read one file as text.
 
-      `file_path`: relative path to the target file (e.g. "docs/auth.md").
+      `file_path`: relative path to the file.
+      `content`: the keys "text" and "source" — the text of the file and its relative path.
 
-      `content`: {"text": str, "source": str} — file text content and its absolute path.
+      Raises FileNotFoundError when the file is not in the knowledge base — missing, outside it or inside an excluded directory — and PermissionError when it cannot be read.
+      A file whose bytes are not valid UTF-8 raises the error of the decoding.
 
-      Raises FileNotFoundError if the file does not exist.
-      The path must not escape the root directory boundary (path traversal protection).
+    "read_bytes(file_path: str) -> data:bytes": |
+      Read the raw bytes of one file — what identifies its content.
+
+      `file_path`: relative path to the file.
+      `data`: the bytes of the file.
+
+      Raises the same errors as reading a file as text.
 
 ---
 
 Author: Goga
 CreatedAt: 07/05/26
 Description: |
-  Reads Markdown file contents by path.
+  Access to the files of the knowledge base.

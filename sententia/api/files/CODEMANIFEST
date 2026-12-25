@@ -7,61 +7,80 @@ Imports:
     Usages:
       - reading
     From: sententia/storage
+  - Types:
+      - log_request
+    Usages:
+      - request_records
+    From: sententia/observability
 
 Usages:
   conventions: .goga/usages/conventions.md
   pydantic: .goga/usages/cooks/pydantic.md
   hexagonal: .goga/usages/cooks/hexagonal.md
+  fastapi: .goga/usages/cooks/fastapi.md
 
 Annotations: |
-  GET /files/<path> adapter — retrieves file contents.
+  Use `conventions` for code writing rules and testing.
 
-  Apply `conventions` for coding and testing standards.
-  Apply `pydantic` to define request and response data models.
-  Apply `hexagonal` to clarify the adapter role within the architecture.
-  Apply `reading` for file read operations.
+  This cell is the REST adapter of the files: it translates GET /files/<path> into a read of one file of the knowledge base and the content into the response of the protocol.
+  The cell holds no business logic — it routes, converts data, writes the record of the request and translates the failures the protocol has a status for.
+  Apply `pydantic` for the response model and for the conversion of the data.
+  Apply `hexagonal` for the role of an adapter at the boundary of the protocol.
+  Apply `fastapi` for the HTTP error of a request that cannot be served.
+  Apply `reading` for reading a file.
+  Apply `request_records` for the record of a request.
 
 ---
 
 "FileResponse()":
   location: models.py
   annotations: |
-    Response model for GET /files/<path>.
-    Apply `pydantic` practice for model implementation.
+    Response model of GET /files/<path>.
+
+    Apply `pydantic` for the model.
   properties:
-    text -> str: |
-      File content string. Default value: empty string.
-    source -> str: |
-      File path string. Default value: empty string.
+    "text -> str": |
+      Text of the file.
+    "source -> str": |
+      Path of the file.
 
 "RESTResource::FilesResource(storage: Storage)":
   location: files.py
   annotations: |
-    REST adapter serving GET /files/<path> — retrieves and returns file contents.
+    REST resource of the files — GET /files/<path>.
 
-    `storage`: an instance of `Storage` used for file read operations.
+    `storage`: access to the files of the knowledge base.
 
-    Apply `reading` for reading files through `storage`.
-    Apply `pydantic` for constructing response models.
-    Apply `hexagonal` for adapter boundaries and responsibilities.
+    Apply `hexagonal` for the role of the resource.
+    Apply `reading` for reading a file.
   properties:
-    url_rule -> str: |
+    "url_rule -> str": |
       "/files/{path:path}"
   methods:
     "get(path: str) -> response:FileResponse": |
-      Handle GET /files/<path> requests.
+      Handle a request for one file.
 
-      `path`: relative file path extracted from the URL.
-      `response`: a pydantic response model populated with text and source fields.
+      `path`: relative path of the file, as given in the URL.
+      `response`: the text of the file and its path.
 
-      Return HTTP 404 when the file is not found.
+      Algorithm:
+      1. Note the start of the request
+      2. Read the file through the storage
+      3. Convert the content into the response model
+      4. Write the record of the request with `log_request`
 
-      Apply `reading` for reading file contents.
-      Apply `pydantic` for constructing the response model.
+      Requirements:
+      - A file that is not found answers 404; a file that cannot be read answers 403; a file that cannot be decoded answers 404
+      - Each of these failures is written to the record of the request before the status is returned
+
+      Apply `reading` for the read.
+      Apply `fastapi` for the status of a failure.
+      Apply `pydantic` for the conversion.
+      Apply `request_records` for the record.
 
 ---
 
 Author: Goga
 CreatedAt: 16/05/26
 Description: |
-  File API adapter — GET /files/<path> endpoint.
+  REST adapter of the files.

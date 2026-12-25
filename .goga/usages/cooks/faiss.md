@@ -1,6 +1,6 @@
 # FAISS — Vector Store
 
-Embedding dimension: 768 (multilingual-e5-base). dtype: float32 mandatory.
+Embedding dimension follows from the embedding model: 768 for the default `intfloat/multilingual-e5-base`. dtype: float32 mandatory.
 
 ## Index Creation
 
@@ -60,17 +60,30 @@ for i in range(len(indices[0])):
 
 ## Saving and Loading
 
-FAISS stores only vectors. Metadata (chunks) are saved separately:
+FAISS stores only vectors. In this project the vectors, the chunks, the identity of the index and
+the version of the format live together in **one file** — the file at `index_path`. There is no
+separate metadata file; a `*.meta` file of an earlier version is not read.
+
+The file is written to a temporary file in the same directory and moved into place with an atomic
+rename (`os.replace`). At any moment the file on disk is either the previous complete index or the
+new one.
+
+The file does not have to open with FAISS tools directly. To embed the vectors into a container,
+serialize the index in memory:
 
 ```python
-# Save index
-faiss.write_index(index, "index.faiss")
+import faiss
 
-# Load index
-index = faiss.read_index("index.faiss")
-
-# Metadata — separately via json/pickle
-import json
-with open("index.faiss.metadata", "w") as f:
-    json.dump({"chunks": chunks}, f, ensure_ascii=False)
+data = faiss.serialize_index(index)      # numpy uint8 array
+index = faiss.deserialize_index(data)    # the same index back
 ```
+
+`serialize_index` and `deserialize_index` exist in FAISS 1.7.2 — the oldest release with wheels for
+Python >=3.10 — and in the later ones. The layout inside the file is a decision of the design; a
+`zipfile` archive is one of the options.
+
+## Concurrent Access
+
+An index is not modified after it is published. A rebuild builds a new index object, and the new
+one replaces the old in a single step — a search works with either the previous or the new index,
+never with a mixture.

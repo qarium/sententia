@@ -2,63 +2,174 @@ Imports:
   - Types:
       - RESTResource
       - MCPTool
+      - ToolHints
     From: sententia/endpoints
+  - Types:
+      - apply_logging_config
+    Usages:
+      - logging_setup
+    From: sententia/observability
 
 Usages:
   conventions: .goga/usages/conventions.md
   fastapi: .goga/usages/cooks/fastapi.md
   mcp: .goga/usages/cooks/mcp.md
+  logging: .goga/usages/cooks/logging.md
+  pydantic: .goga/usages/cooks/pydantic.md
 
 Annotations: |
-  This cell defines a FastAPI application — an HTTP server.
-  The cell holds no domain dependencies. Component composition occurs in the root cell.
-  The two server modes are mutually exclusive.
-  When tools are registered, run() MUST launch MCP Server using Streamable HTTP transport.
-  When resources are registered, run() MUST launch FastAPI via uvicorn.
+  Use `conventions` for code writing rules and testing.
 
-  Apply `conventions` for coding and testing standards.
-  Apply the `fastapi` practice for application and route setup.
-  Apply the `mcp` practice for MCP Server creation and tool registration.
+  This cell is the HTTP container of the service: it takes endpoints, a health report and a periodic job, and serves them in one of two modes — REST or MCP.
+  The cell knows no domain: what the endpoints do, what the job is and what the report contains is decided by the code that assembles the service.
+  The two modes exclude each other — tools start the MCP server, resources start the REST server.
+  Health is part of the container in both modes: one route, the same report.
+  Health answers even while other requests occupy the server.
+  Apply `fastapi` for the REST server, its routes and the health route.
+  Apply `mcp` for the MCP server, the registration of the tools and the route of the SDK outside the protocol.
+  Apply `logging` for the records of the container.
+  Apply `pydantic` for the data model of this cell.
 
 ---
 
-"SententiaApp()":
+"SententiaApp(mcp_path: str = '/mcp', mcp_json_response: bool = True, mcp_stateless_http: bool = True, server_info: McpServerInfo | None = None, periodic_job: Callable[[], None] | None = None, job_interval: float = 0, health_source: Callable[[], dict[str, Any]] | None = None)":
   location: app.py
   annotations: |
-    FastAPI application. HTTP container.
-    Accepts REST resources and MCP tools, launches the appropriate server.
+    HTTP container of the service.
 
-    Apply the `fastapi` practice to instantiate the application.
+    `mcp_path`: path of the MCP endpoint.
+    `mcp_json_response`: whether the MCP endpoint answers with JSON instead of a stream of events.
+    `mcp_stateless_http`: whether every request to the MCP endpoint stands alone, without a session.
+    `server_info`: what an MCP client learns about the server beside its name. None — only the name.
+    `periodic_job`: a routine the container runs in the background while the server runs. None — no job.
+    `job_interval`: seconds between two runs of the job. 0 — the job is not started.
+    `health_source`: a routine that gives the report of GET /health. None — the report holds the status only.
+
+    Requirements:
+    - The container imports nothing of the domain of the service
   methods:
     "add_rest_resource(resource: RESTResource) -> void:None": |
-      Register a REST resource.
+      Register a REST resource. It answers at the route the resource names.
 
-      `resource`: an instance of the mutated `RESTResource` type.
-      The URL path derives from the `resource` property.
+      `resource`: an instance of the specialized `RESTResource` type.
 
-      Apply the `fastapi` practice to create the route.
+      Apply `fastapi` for the route.
     "add_mcp_tool(tool: MCPTool) -> void:None": |
-      Register an MCP tool.
+      Register an MCP tool under its name, with its description, title and hints.
 
-      `tool`: an instance of the mutated `MCPTool` type.
+      `tool`: an instance of the specialized `MCPTool` type, with its hints as `ToolHints`.
 
-      Apply the `mcp` practice to register the tool via decorator.
-    "run(host: str = '0.0.0.0', port: int = 8000) -> void:None": |
-      Launch the server.
+      Algorithm:
+      1. Keep the tool with its name, description, title and hints
 
-      `host`: bind address. Defaults to "0.0.0.0".
-      `port`: server port. Defaults to 8000.
+      The failures of the tool are translated when the MCP server is built.
+    "build_mcp_server() -> server:MCPServer": |
+      Build the MCP server from what is registered — without starting it.
 
-      When tools are registered, launch MCP Server using Streamable HTTP transport.
-      Apply the `mcp` practice to configure and start MCP Server.
-      Set mcp.settings.host and mcp.settings.port before invoking mcp.run().
+      `server`: the server with the registered tools, the health route and the server metadata.
 
-      When resources are registered, launch FastAPI via uvicorn.
-      Apply the `fastapi` practice to start uvicorn.
+      Algorithm:
+      1. Create the server with the name Sententia and the server metadata that is set
+      2. Register every tool under its name, with its description, title and hints, through a handler that calls the tool and translates its failures
+      3. Register the health route next to the endpoint of the protocol
+
+      Requirements:
+      - An expected failure of a tool — one its declaration of expected failures names — reaches the model with its text as a tool error
+      - Any other failure stays an ordinary exception: its text does not reach the model
+      - The transport settings, the host and the port are not part of the server — they are passed when it starts
+      - The server applies no logging configuration of its own
+      - The server built here is the one the container starts
+
+      Apply `mcp` for creating the server, registering a tool, the tool error of the SDK and a route outside the protocol.
+
+    "run(host: str = '0.0.0.0', port: int = 8000, logging_config: dict[str, Any] | None = None) -> void:None": |
+      Start the server and serve until it stops.
+
+      `host`: address the server binds to.
+      `port`: port of the server.
+      `logging_config`: a logging configuration of a host. None — the logging of the process stays as it is.
+
+      Algorithm:
+      1. When `logging_config` is given, apply it to the whole process with `apply_logging_config`
+      2. Register the health route
+      3. Start a `PeriodicJob` built from the job and the interval the container was given, when a job is given with an interval greater than zero
+      4. Write one record that the server starts — with the mode, `host` and `port`
+      5. Start the server: the MCP server built from what is registered when tools are registered, the REST server when resources are
+      6. After the server stops, write one record that the server stopped and stop the `PeriodicJob`
+
+      Requirements:
+      - The servers apply no logging configuration of their own, and the REST server writes no access line of its own
+      - The transport settings of the MCP endpoint, the server metadata, `host` and `port` are passed to the MCP server when it starts
+      - GET /health is served in both modes on the same `host` and `port`, without authentication
+
+      Apply `fastapi` for starting the REST server.
+      Apply `mcp` for starting the MCP server and for the route of the SDK.
+      Apply `logging_setup` for applying the configuration of a host.
+      Apply `logging` for the records of the start and the stop.
+    "health(request: Request) -> response: JSONResponse": |
+      Answer GET /health with the report of the health source.
+
+      `request`: the HTTP request.
+      `response`: the report as JSON with the status 200, whatever the report says.
+
+      Algorithm:
+      1. Ask the health source for its report; without a source take the status OK alone
+      2. Answer with the report
+
+      Requirements:
+      - Never waits for a rebuild or for another request
+      - Without a health source the body is the status OK and nothing else
+
+      Apply `fastapi` and `mcp` for the request and the response of a route outside the business routes.
+
+"McpServerInfo()":
+  location: models.py
+  annotations: |
+    What an MCP client learns about the server on connection, beside its name.
+
+    An empty value is not passed to the client: the server tells only what is set.
+
+    Apply `pydantic` for the model.
+  properties:
+    "title -> str": |
+      Title of the server for the client to display.
+    "instructions -> str": |
+      Guidance for the model on how to use the server.
+    "website_url -> str": |
+      URL of the website of the server.
+    "version -> str": |
+      Version of the server. An empty version reaches the client as 0.0.0.
+    "icons -> list[str] | None": |
+      URLs of the icons of the server. None — no icons.
+
+"PeriodicJob(job: Callable[[], None], interval: float)":
+  location: periodic.py
+  annotations: |
+    A routine that runs in the background while the server runs.
+
+    `job`: the routine to run; its result is ignored.
+    `interval`: seconds between two runs; greater than zero.
+
+    Algorithm:
+    1. Start: wait one `interval`, then run the job
+    2. After a run wait one `interval` again and run the job once more — the next run begins only after the previous one has ended, so two runs never overlap
+    3. Stop: end the waiting at once; a run in course ends undisturbed and no further run starts
+
+    Requirements:
+    - The first run is one `interval` after the start
+    - A failure of the job is logged at ERROR and stops neither the background execution nor the next run
+    - The result of the job is ignored
+
+    Apply `logging` for the record of a failed run.
+  methods:
+    "start() -> void:None": |
+      Begin running the job in the background.
+    "stop() -> void:None": |
+      End running the job. A run in course ends undisturbed.
 
 ---
 
 Author: Goga
 CreatedAt: 16/05/26
 Description: |
-  Entry point of the Sententia service. Composes and launches all components.
+  HTTP container of the service.

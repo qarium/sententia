@@ -1,73 +1,101 @@
 Usages:
   conventions: .goga/usages/conventions.md
+  pydantic: .goga/usages/cooks/pydantic.md
+  mcp: .goga/usages/cooks/mcp.md
 
 Annotations: |
-  Base endpoint interfaces.
+  Use `conventions` for code writing rules and testing.
 
-  `RESTResource` defines the REST resource contract with get/post/put/delete methods.
-  `MCPTool` defines the MCP tool contract.
-
-  Apply `conventions` for coding and testing standards.
+  This cell defines what an endpoint of the service is: the base contract of a REST resource and of an MCP tool, and the hints of a tool.
+  An endpoint is the boundary of a protocol: it translates a request into a call of the service, and a failure into the form the protocol has for it.
+  Apply `pydantic` for the data model of this cell.
+  Apply `mcp` for what an MCP server does with the metadata and the failures of a tool.
 
 ---
 
 "RESTResource()":
   location: rest.py
   annotations: |
-    Abstract base class for REST resources. Defines the HTTP handler contract.
-    Specialized by concrete resource implementations.
+    Base contract of a REST resource. A concrete resource is its specialization for one route.
 
     Requirements:
-    - All methods default to raising NotImplementedError("Method Not Allowed")
-    - Property url_rule is abstract — the specializing resource must define it
-    - The specializing resource overrides only the HTTP methods it supports with concrete parameters
+    - The methods default to raising NotImplementedError("Method Not Allowed")
+    - The URL route pattern is abstract — the specializing resource defines it
+    - The specializing resource overrides only the HTTP methods it supports, with concrete parameters
+
+    Apply `conventions` for code and tests.
   properties:
-    url_rule -> str: |
-      Abstract property. URL route pattern.
-      The specializing resource must define this property with a concrete value.
+    "url_rule -> str": |
+      Abstract. URL route pattern of the resource.
   methods:
     "get() -> response:Any": |
-      Handles HTTP GET requests. Default raises NotImplementedError("Method Not Allowed").
-      The specializing resource overrides with concrete parameters and return type.
-      Argument signature is determined by the specializing type.
+      Handles HTTP GET requests. The default raises NotImplementedError("Method Not Allowed").
+      The specializing resource overrides it with concrete parameters and return type.
     "post() -> response:Any": |
-      Handles HTTP POST requests. Default raises NotImplementedError("Method Not Allowed").
-      The specializing resource overrides with concrete parameters and return type.
-      Argument signature is determined by the specializing type.
+      Handles HTTP POST requests. The default raises NotImplementedError("Method Not Allowed").
+      The specializing resource overrides it with concrete parameters and return type.
     "put() -> response:Any": |
-      Handles HTTP PUT requests. Default raises NotImplementedError("Method Not Allowed").
-      The specializing resource overrides with concrete parameters and return type.
-      Argument signature is determined by the specializing type.
+      Handles HTTP PUT requests. The default raises NotImplementedError("Method Not Allowed").
+      The specializing resource overrides it with concrete parameters and return type.
     "delete() -> response:Any": |
-      Handles HTTP DELETE requests. Default raises NotImplementedError("Method Not Allowed").
-      The specializing resource overrides with concrete parameters and return type.
-      Argument signature is determined by the specializing type.
+      Handles HTTP DELETE requests. The default raises NotImplementedError("Method Not Allowed").
+      The specializing resource overrides it with concrete parameters and return type.
 
 "MCPTool()":
   location: mcp.py
   annotations: |
-    Abstract base class for MCP tools. Defines the contract for external MCP clients.
-    Specialized by concrete tool implementations.
+    Base contract of an MCP tool. A concrete tool is its specialization.
+
+    A tool fails in one of two ways:
+    - An expected failure — one of the conditions the tool anticipates — is described by the declaration of expected failures and reaches the model with its text
+    - Any other failure stays an ordinary exception: its text stays on the server and goes to the log
 
     Requirements:
-    - Properties name and description are abstract — the specializing tool must define them
-    - Method execute is abstract — the specializing tool must override it with concrete parameters
+    - The name, the description and the execution of the tool are abstract — the specializing tool defines them
+    - A tool contains no business logic: it translates the call and the result
+
+    Apply `mcp` for the two ways a failure of a tool reaches a model.
+    Apply `conventions` for code and tests.
   properties:
-    name -> str: |
-      Abstract property. Tool name for MCP server registration.
-      The specializing tool must define this property with a concrete value.
-    description -> str: |
-      Abstract property. Human-readable tool description for MCP clients.
-      The specializing tool must define this property with a concrete value.
+    "name -> str": |
+      Abstract. Name of the tool for the registration on the MCP server.
+    "description -> str": |
+      Abstract. Description of the tool for MCP clients.
+    "title -> str": |
+      Title of the tool shown to MCP clients. It equals the name of the tool unless the specializing tool defines another title.
+    "annotations -> ToolHints": |
+      Hints that tell a client what the tool does to its environment.
+      The default is a tool that only reads, can be repeated without effect and knows no world outside the knowledge base; a specializing tool with another behaviour defines its own hints.
   methods:
     "execute() -> result:Any": |
-      Executes the tool. Default raises NotImplementedError.
-      The specializing tool overrides with concrete parameters and return type.
-      Argument signature and return type are determined by the specializing type.
+      Executes the tool. The default raises NotImplementedError.
+      The specializing tool overrides it with concrete parameters and return type.
+    "expected_failure(error: Exception) -> text:str | None": |
+      Tells an expected failure of the tool from an unexpected one.
+
+      `error`: the failure raised when the tool is executed.
+      `text`: what the model receives when the failure is expected — clear enough to react to; None when the failure is not expected.
+
+      The default is None: a tool that defines no expected failures has none.
+      The expected failures of a tool form a closed set.
+
+"ToolHints()":
+  location: mcp.py
+  annotations: |
+    Hints about a tool for an MCP client.
+
+    Apply `pydantic` for the model.
+  properties:
+    "read_only -> bool": |
+      The tool does not modify its environment.
+    "idempotent -> bool": |
+      A repeated call with the same arguments has no additional effect.
+    "open_world -> bool": |
+      The tool may interact with entities outside the knowledge base.
 
 ---
 
 Author: Goga
 CreatedAt: 16/05/26
 Description: |
-  Base endpoint interfaces: RESTResource for HTTP handlers, MCPTool for MCP tools.
+  Base contracts of the endpoints of the service.

@@ -1,36 +1,67 @@
 Imports:
   - Types:
       - Provider
+      - LLMProviderError
+      - retry_after_seconds
+    Usages:
+      - implementing
     From: sententia/llm/provider
 
 Usages:
   conventions: .goga/usages/conventions.md
   anthropic_api: .goga/usages/cooks/anthropic_api.md
+  httpx: .goga/usages/cooks/httpx.md
+  logging: .goga/usages/cooks/logging.md
 
 Annotations: |
-  Anthropic Claude LLM provider.
+  Use `conventions` for code writing rules and testing.
 
-  Apply `conventions` for coding and testing standards.
-  Follow `anthropic_api` for Anthropic API integration.
+  This cell is the LLM provider for Anthropic Claude.
+  The behaviour every provider shares belongs to `Provider`; this cell adds one attempt against the Messages API.
+  Apply `implementing` for the part a provider contributes to `Provider`.
+  Apply `anthropic_api` for the Messages API and the form of its answer.
+  Apply `httpx` for the request and the classes of its failures.
+  Apply `logging` for the records of the request.
 
 ---
 
-"Provider::AnthropicProvider(url: str, model: str, token: str | None = None)":
+"Provider::AnthropicProvider(url: str, model: str, token: str | None = None, timeout: float = 30.0, max_attempts: int = 3, max_tokens: int | None = None)":
   location: provider.py
   annotations: |
-    Anthropic Claude LLM provider implementation.
+    LLM provider for Anthropic Claude.
 
-    `url`: base URL of the API endpoint.
-    `model`: model identifier string.
-    `token`: API key for Anthropic authentication. Required; must not be None.
+    `url`: base URL of the API, without the version of the path.
+    `model`: identifier of the model.
+    `token`: key of the API. It is required for authentication — a missing key is reported when the configuration is created.
+    `timeout`: seconds the service waits for one answer of the API.
+    `max_attempts`: maximum number of attempts of one request.
+    `max_tokens`: maximum number of tokens of the answer. None — 4096.
+
+    Requirements:
+    - The token is a secret: it appears in no log record
+    - The operation that answers, the places, the time budget and the attempts come from `Provider` unchanged
+
+    Apply `implementing` for what this provider adds to `Provider`.
   methods:
-    "generate(prompt: str) -> answer:str": |
-      Generate text via the Anthropic Messages API (POST {url}/v1/messages).
+    "request(prompt: str, timeout: float) -> answer:str": |
+      One attempt against the Messages API.
 
-      `prompt`: complete prompt text.
-      `answer`: generated response text.
+      `prompt`: complete text of the request to the model.
+      `timeout`: seconds this attempt may take in all.
+      `answer`: text the model generated.
 
-      Implement using the `anthropic_api` practice.
+      Algorithm:
+      1. Ask the model for one message with `prompt`, the model of the provider and the token limit
+      2. Read the text of the answer from the response
+
+      Requirements:
+      - Every failure is reported as `LLMProviderError`; the kind of the failure decides whether it can be repeated
+      - A wait the API asks for is read from the response with `retry_after_seconds` and carried by the failure
+      - The token limit sent to the API is the limit of the provider, or 4096 when it is not set
+
+      Apply `anthropic_api` for the endpoint, the headers, the body and the reading of the answer.
+      Apply `httpx` for the request and the classes of the failures.
+      Apply `logging` for the details of the request and the response at DEBUG — without the headers that carry the key.
 
 ---
 
