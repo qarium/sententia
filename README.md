@@ -52,17 +52,21 @@ sententia /path/to/markdown/docs \
 ## Usage
 
 ```
-sententia DATA_DIR [OPTIONS]
+sententia [DATA_DIR] [OPTIONS]
 ```
+
+Every argument is an optional override of a setting — nothing on the command line is mandatory:
+the service starts without arguments when the required settings come from the environment or the
+env file. Which settings are required is decided by the configuration (see Settings below).
 
 | Option           | Description                                           | Default      |
 |------------------|-------------------------------------------------------|--------------|
-| `DATA_DIR`       | Path to Markdown files directory                      | *(required)* |
+| `DATA_DIR`       | Path to Markdown files directory                      | —            |
 | `--env-file`     | Path to env configuration file                        | `.env`       |
 | `--index-path`   | Path to FAISS index file (persisted)                  | in-memory    |
-| `--llm-protocol` | LLM provider: `openai`, `anthropic`, `ollama`         | *(required)* |
-| `--llm-url`      | LLM API base URL (without `/v1` version path)         | *(required)* |
-| `--llm-model`    | LLM model identifier                                  | *(required)* |
+| `--llm-protocol` | LLM provider: `openai`, `anthropic`, `ollama`         | —            |
+| `--llm-url`      | LLM API base URL (without `/v1` version path)         | —            |
+| `--llm-model`    | LLM model identifier                                  | —            |
 | `--llm-token`    | API key (falls back to `SENTENTIA_LLM_TOKEN` env var or env-file) | —            |
 | `--host`         | Server bind address                                   | `0.0.0.0`    |
 | `--port`         | Server port                                           | `8000`       |
