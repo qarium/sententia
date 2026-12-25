@@ -1,2 +1,4 @@
-from .mcp import MCPTool as MCPTool
-from .rest import RESTResource as RESTResource
+from .mcp import MCPTool, ToolHints
+from .rest import RESTResource
+
+__all__ = ["MCPTool", "RESTResource", "ToolHints"]
