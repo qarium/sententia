@@ -13444,17 +13444,17 @@ The three sources of a setting together. The start of both servers is intercepte
 
 **CRITICAL: `CODEMANIFEST` files — read-only contract definitions. Do NOT modify them. If implementation does not match the contract, fix the implementation — never fix the contract.**
 
-- [ ] **STEP 0 — DECLARATION**: state task 27 «Integration tests: the entry point with the command line, the env file and the environment». Confirm that Tasks 1–26 are complete.
-- [ ] Create `tests/test_main_integration.py` with «Tests» below — 4 scenarios, 4 cases: the helpers and fixtures of the registry and every scenario exactly as given.
-- [ ] **The documentation against the design** — every page named in the design's section «Documentation (DOC-1)» (verbatim under «Context → Documentation») states the service as it is after the change; a page that lags behind is completed now.
-- [ ] **Evaluate**: `python -m pytest tests/test_main_integration.py -q` — every scenario passes; a failure is fixed in the implementation of the cell it exposes, never in the scenario (R2).
-- [ ] **Run the whole suite**: `python -m pytest tests/ -x` — every scenario passes.
-- [ ] **The complete validation of the design** — the validation commands of the design (verbatim under «Context → Validation commands of the design»): run each one and compare the result with the table.
-- [ ] **Evaluate**: `python -m pytest tests/ -x` — 37 test files, 337 test functions, 444 cases, all passing; `python -m ruff check sententia/ tests/` and `python -m ruff format --check sententia/ tests/ --exclude '*.md'` — nothing to report; `goga lint` — 21 cells, 0 errors; `python -c "import sententia; [getattr(sententia, name) for name in sententia.__all__]"` — the twenty public names resolve; `python -c "from sententia.config import SententiaConfig; from sententia.cli import parse_cli_args"` — the two names exported by their cells and not by the top-level package.
-- [ ] **Documentation**: `README.md` and every page of `docs/` named in the design's section «Documentation (DOC-1)»: a last read against that list.
-- [ ] **Lint gate (R3)**: `python -m ruff format sententia/ tests/ --exclude '*.md'`; `python -m ruff check sententia/ tests/`; `python -m ruff format --check sententia/ tests/ --exclude '*.md'` — all three exit with code 0.
-- [ ] **Completion**: every checkbox of task 27 is `[x]`; the commit follows (`feat: integration tests: the entry point with the command line, the env file and the environment`).
-- [ ] **Close the plan**: read «Completion Criteria» at the end of the plan, verify each item against the tree and the commands of «Validation Commands», and mark the items that hold `[x]`; an item that does not hold is reported, not marked.
+- [x] **STEP 0 — DECLARATION**: state task 27 «Integration tests: the entry point with the command line, the env file and the environment». Confirm that Tasks 1–26 are complete.
+- [x] Create `tests/test_main_integration.py` with «Tests» below — 4 scenarios, 4 cases: the helpers and fixtures of the registry and every scenario exactly as given.
+- [x] **The documentation against the design** — every page named in the design's section «Documentation (DOC-1)» (verbatim under «Context → Documentation») states the service as it is after the change; a page that lags behind is completed now.
+- [x] **Evaluate**: `python -m pytest tests/test_main_integration.py -q` — every scenario passes; a failure is fixed in the implementation of the cell it exposes, never in the scenario (R2).
+- [x] **Run the whole suite**: `python -m pytest tests/ -x` — every scenario passes.
+- [x] **The complete validation of the design** — the validation commands of the design (verbatim under «Context → Validation commands of the design»): run each one and compare the result with the table.
+- [x] **Evaluate**: `python -m pytest tests/ -x` — 37 test files, 337 test functions, 444 cases, all passing; `python -m ruff check sententia/ tests/` and `python -m ruff format --check sententia/ tests/ --exclude '*.md'` — nothing to report; `goga lint` — 21 cells, 0 errors; `python -c "import sententia; [getattr(sententia, name) for name in sententia.__all__]"` — the twenty public names resolve; `python -c "from sententia.config import SententiaConfig; from sententia.cli import parse_cli_args"` — the two names exported by their cells and not by the top-level package.
+- [x] **Documentation**: `README.md` and every page of `docs/` named in the design's section «Documentation (DOC-1)»: a last read against that list.
+- [x] **Lint gate (R3)**: `python -m ruff format sententia/ tests/ --exclude '*.md'`; `python -m ruff check sententia/ tests/`; `python -m ruff format --check sententia/ tests/ --exclude '*.md'` — all three exit with code 0.
+- [x] **Completion**: every checkbox of task 27 is `[x]`; the commit follows (`feat: integration tests: the entry point with the command line, the env file and the environment`).
+- [x] **Close the plan**: read «Completion Criteria» at the end of the plan, verify each item against the tree and the commands of «Validation Commands», and mark the items that hold `[x]`; an item that does not hold is reported, not marked.
 
 #### Cross-cell flows of the design (verbatim)
 
@@ -16986,21 +16986,21 @@ The commands of the convention (`pytest tests/ -x`, `pytest tests/test_<name>.py
 
 ## Completion Criteria
 
-- [ ] Every contract entity is implemented in the `location` its CODEMANIFEST declares — 42 declared types over 21 cells, `goga lint` reports 21 cells and 0 errors
-- [ ] Every contract entity is accessible from the facade of its cell and listed in its `__all__`
-- [ ] Properties and methods match the declared API — names, order, defaults and types
-- [ ] The descriptions of the contract — every annotation at file, entity, method and property level — are reflected in the behaviour
-- [ ] Contract dependencies are met: every entity of another cell is used through the `Imports` its CODEMANIFEST declares
-- [ ] Re-exports are accessible from the facade that declares them — `SearchResource`, `AskResource`, `FilesResource` from `sententia.api`; `SearchTool`, `AskTool`, `FilesTool` from `sententia.mcp`; `OpenaiProvider`, `AnthropicProvider` from `sententia.llm`
-- [ ] Every coding task followed the TDD workflow (contract tests → code → verification → logic tests → debugging → re-verification → lint)
-- [ ] Contract tests and logic tests cover facade, API, and behavior within each coding task
-- [ ] Integration tests exist where cross-entity scenarios require them: `tests/test_integration.py`, `tests/test_mcp_integration.py`, `tests/test_main_integration.py`
-- [ ] The suite holds 37 test files, 337 test functions and 444 cases — the scenarios of the design — and all pass
-- [ ] No package boundary was expanded: no cell was created or removed, no contract entity was replaced by an internal abstraction
-- [ ] `CODEMANIFEST` files were not modified: no commit of the build touches a file named `CODEMANIFEST` or a practice file under `.usages/`
-- [ ] The coding style of every file follows the project convention (rules C1–C15) and the tests follow its test rules (T1–T15)
-- [ ] The linter and the formatter of the project pass over the whole Python code — `python -m ruff check sententia/ tests/` and `python -m ruff format --check sententia/ tests/ --exclude '*.md'` — and their configuration was changed only by the platform change of Task 1
-- [ ] Every work followed the cycle evaluate, reload, migrate: no scratch file, probe or notebook remains in the tree
-- [ ] Every Usages entry of the affected cells is applied in at least one task, and no practice file had to be created or extended
-- [ ] Every page named in the design's section «Documentation (DOC-1)» describes the service as it is after the change
-- [ ] All validation commands pass
+- [x] Every contract entity is implemented in the `location` its CODEMANIFEST declares — 42 declared types over 21 cells, `goga lint` reports 21 cells and 0 errors
+- [x] Every contract entity is accessible from the facade of its cell and listed in its `__all__`
+- [x] Properties and methods match the declared API — names, order, defaults and types
+- [x] The descriptions of the contract — every annotation at file, entity, method and property level — are reflected in the behaviour
+- [x] Contract dependencies are met: every entity of another cell is used through the `Imports` its CODEMANIFEST declares
+- [x] Re-exports are accessible from the facade that declares them — `SearchResource`, `AskResource`, `FilesResource` from `sententia.api`; `SearchTool`, `AskTool`, `FilesTool` from `sententia.mcp`; `OpenaiProvider`, `AnthropicProvider` from `sententia.llm`
+- [x] Every coding task followed the TDD workflow (contract tests → code → verification → logic tests → debugging → re-verification → lint)
+- [x] Contract tests and logic tests cover facade, API, and behavior within each coding task
+- [x] Integration tests exist where cross-entity scenarios require them: `tests/test_integration.py`, `tests/test_mcp_integration.py`, `tests/test_main_integration.py`
+- [x] The suite holds 37 test files, 337 test functions and 444 cases — the scenarios of the design — and all pass
+- [x] No package boundary was expanded: no cell was created or removed, no contract entity was replaced by an internal abstraction
+- [x] `CODEMANIFEST` files were not modified: no commit of the build touches a file named `CODEMANIFEST` or a practice file under `.usages/`
+- [x] The coding style of every file follows the project convention (rules C1–C15) and the tests follow its test rules (T1–T15)
+- [x] The linter and the formatter of the project pass over the whole Python code — `python -m ruff check sententia/ tests/` and `python -m ruff format --check sententia/ tests/ --exclude '*.md'` — and their configuration was changed only by the platform change of Task 1
+- [x] Every work followed the cycle evaluate, reload, migrate: no scratch file, probe or notebook remains in the tree
+- [x] Every Usages entry of the affected cells is applied in at least one task, and no practice file had to be created or extended
+- [x] Every page named in the design's section «Documentation (DOC-1)» describes the service as it is after the change
+- [x] All validation commands pass
