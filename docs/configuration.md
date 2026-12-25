@@ -106,9 +106,10 @@ The value of `SENTENTIA_LLM_TOKEN` never appears in a message.
 ## Env File
 
 The default file is `.env` in the working directory; it may be absent. A file given by `--env-file`
-must exist and be readable, and every line of it must parse:
+must exist, must be readable as UTF-8, and every line of it must parse:
 
 - `/data/.env: cannot be read (No such file or directory) — expected an existing, readable env file`
+- `/data/.env: cannot be read as UTF-8 — expected a UTF-8 env file`
 - `/data/.env: line 12 cannot be parsed — expected NAME=value lines`
 
 The file is read as written: `${NAME}` is not substituted into a value. A value of several lines —
@@ -160,7 +161,7 @@ sententia
 
 ```bash
 sententia /data/docs \
-  --index-path /data/index.faiss \
+  --index-path /data/index.bin \
   --llm-protocol ollama \
   --llm-url http://localhost:11434 \
   --llm-model llama3 \

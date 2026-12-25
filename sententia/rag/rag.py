@@ -4,8 +4,8 @@ import re
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from sententia.index import Index
-    from sententia.llm.provider import Provider
+    from ..index import Index
+    from ..llm.provider import Provider
 
 DEFAULT_PROMPT_TEMPLATE = """Используй следующий контекст, чтобы ответить на вопрос:
 <context>

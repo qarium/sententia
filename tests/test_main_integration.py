@@ -100,3 +100,22 @@ class TestServiceStart:
             f"{path}: line 6 cannot be parsed — expected NAME=value lines"
         ]
         assert server_start == {}
+
+    def test_service_stops_on_an_env_file_that_is_not_utf8(self, server_start, tmp_path, capsys) -> None:
+        path = tmp_path / "legacy.env"
+        path.write_bytes("SENTENTIA_RAG_NO_ANSWER=Нет данных\n".encode("cp1251"))
+
+        from sententia.__main__ import main  # noqa: PLC0415
+
+        with pytest.raises(SystemExit) as info:
+            main(["--env-file", str(path)])
+
+        assert info.value.code == 1
+        assert capsys.readouterr().err.strip().splitlines() == [
+            f"{path}: cannot be read as UTF-8 — expected a UTF-8 env file",
+            "SENTENTIA_DATA_DIR: required (not set by CLI, environment or .env)",
+            "SENTENTIA_LLM_PROTOCOL: required (not set by CLI, environment or .env)",
+            "SENTENTIA_LLM_URL: required (not set by CLI, environment or .env)",
+            "SENTENTIA_LLM_MODEL: required (not set by CLI, environment or .env)",
+        ]
+        assert server_start == {}

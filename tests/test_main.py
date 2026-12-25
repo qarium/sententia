@@ -357,7 +357,7 @@ class TestMain:
         assert info.value.code == 2
         assert "Traceback" not in capsys.readouterr().err
 
-    def test_main_model_cannot_be_loaded_names_the_model(self, service, capsys) -> None:
+    def test_main_model_cannot_be_loaded_names_the_model(self, service, restore_logging, capsys) -> None:
         service(EMBEDDER_MODEL="missing/nope")
 
         with pytest.raises(SystemExit) as info:
@@ -383,7 +383,7 @@ class TestMain:
         assert "sententia: the server failed to start" in err
         assert "Traceback" not in err
 
-    def test_main_unexpected_failure_exits_one(self, service, monkeypatch, capsys) -> None:
+    def test_main_unexpected_failure_exits_one(self, service, monkeypatch, restore_logging, capsys) -> None:
         def explode(*args: object, **kwargs: object) -> None:
             raise RuntimeError("cable pulled")
 

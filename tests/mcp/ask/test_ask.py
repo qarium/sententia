@@ -55,6 +55,16 @@ class TestAskTool:
         assert result.model_dump() == {"answer": "Недостаточно данных для ответа на данный вопрос", "sources": []}
         assert provider.prompts == []
 
+    @pytest.mark.parametrize("top", [0, -1])
+    def test_ask_tool_top_below_one_is_a_regular_result_without_data(self, answering_pipeline, top) -> None:
+        pipeline, provider = answering_pipeline
+        provider.failure = AssertionError("the LLM must not be asked")
+
+        result = AskTool(pipeline).execute("authorization", top)
+
+        assert result.model_dump() == {"answer": "Недостаточно данных для ответа на данный вопрос", "sources": []}
+        assert provider.prompts == []
+
     def test_ask_tool_lets_the_llm_failure_through_after_the_record(self, answering_pipeline, request_log) -> None:
         pipeline, provider = answering_pipeline
         provider.failure = LLMProviderError("the API did not answer in time")

@@ -9,7 +9,7 @@ from ...observability import log_request
 from .models import FilesToolResult
 
 if TYPE_CHECKING:
-    from sententia.storage import Storage
+    from ...storage import Storage
 
 
 class FilesTool(MCPTool):

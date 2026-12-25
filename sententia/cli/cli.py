@@ -59,7 +59,7 @@ def parse_cli_args(argv: list[str] | None = None) -> ParseCliResult:
 
     parser.add_argument("data_dir", nargs="?", default=None, help="Path to Markdown files directory")
     parser.add_argument("--env-file", default=None, help="Path to env configuration file")
-    parser.add_argument("--index-path", default=None, help="Path to FAISS index file")
+    parser.add_argument("--index-path", default=None, help="Path to the index file — one ZIP archive")
     parser.add_argument(
         "--llm-protocol",
         choices=["openai", "anthropic", "ollama"],

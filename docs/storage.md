@@ -87,5 +87,5 @@ Storage is passed to Index on creation:
 
 ```python
 storage = Storage("/data/markdown")
-index = Index(storage, "/data/index.faiss")
+index = Index(storage, "/data/index.bin")
 ```

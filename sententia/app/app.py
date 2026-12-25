@@ -17,7 +17,7 @@ from .periodic import PeriodicJob
 if TYPE_CHECKING:
     from mcp.server.mcpserver import MCPServer
 
-    from sententia.endpoints import ToolHints
+    from ..endpoints import ToolHints
 
 logger = logging.getLogger(__name__)
 

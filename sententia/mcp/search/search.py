@@ -8,7 +8,7 @@ from ...observability import log_request
 from .models import SearchToolResult
 
 if TYPE_CHECKING:
-    from sententia.index import Index
+    from ...index import Index
 
 
 class SearchTool(MCPTool):

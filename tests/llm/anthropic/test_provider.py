@@ -148,9 +148,38 @@ class TestAnthropicProvider:
         assert (info.value.message, info.value.retryable) == ("the API did not answer in time", False)
         instance.close()
 
-    @pytest.mark.parametrize("body", [{}, {"content": []}, {"content": [{"type": "text"}]}, {"content": [42]}])
+    @pytest.mark.parametrize("error", [httpx.ProxyError, httpx.UnsupportedProtocol, httpx.LocalProtocolError])
+    def test_request_reports_other_transport_failure_without_repetition(self, scripted_http, error) -> None:
+        scripted_http(transport_error(error))
+        instance = provider()
+
+        with pytest.raises(LLMProviderError, match="the request failed") as info:
+            instance.request("hello", 5.0)
+
+        assert info.value.retryable is False
+        instance.close()
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            {},
+            {"content": []},
+            {"content": [{"type": "text"}]},
+            {"content": [42]},
+            {"content": [{"type": "text", "text": 42}]},
+        ],
+    )
     def test_request_reports_malformed_answer(self, scripted_http, body) -> None:
         scripted_http(httpx.Response(200, json=body))
+        instance = provider()
+
+        with pytest.raises(LLMProviderError, match="unexpected format"):
+            instance.request("hello", 5.0)
+
+        instance.close()
+
+    def test_request_reports_body_that_is_not_json(self, scripted_http) -> None:
+        scripted_http(httpx.Response(200, text="<html>gateway</html>"))
         instance = provider()
 
         with pytest.raises(LLMProviderError, match="unexpected format"):

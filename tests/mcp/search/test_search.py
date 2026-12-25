@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pytest
 from sententia.endpoints import MCPTool, ToolHints
 from sententia.mcp.search import SearchTool, SearchToolResult
 
@@ -30,6 +31,10 @@ class TestSearchTool:
 
     def test_search_tool_uses_top_ten_by_default(self, index) -> None:
         assert len(SearchTool(index).execute("authorization")) == 2
+
+    @pytest.mark.parametrize("top", [0, -1])
+    def test_search_tool_top_below_one_gives_no_results(self, index, top) -> None:
+        assert SearchTool(index).execute("authorization", top) == []
 
     def test_search_tool_writes_the_request_records(self, index, request_log) -> None:
         results = SearchTool(index).execute("authorization", 1)

@@ -108,12 +108,7 @@ class Storage:
         """
         target = self._locate(file_path)
 
-        try:
-            return target.read_bytes()
-        except PermissionError as error:
-            raise PermissionError(f"Access denied: {file_path}") from error
-        except OSError as error:
-            raise FileNotFoundError(f"File not found: {file_path}") from error
+        return self._read(target, file_path)
 
     def read_file(self, file_path: str) -> dict[str, str]:
         """Read one file as text.
@@ -131,12 +126,27 @@ class Storage:
             UnicodeDecodeError: If the bytes of the file are not valid UTF-8.
         """
         target = self._locate(file_path)
+        data = self._read(target, file_path)
 
+        return {"text": data.decode("utf-8"), "source": str(target.relative_to(self._base))}
+
+    def _read(self, target: Path, file_path: str) -> bytes:
+        """Read the bytes of a located file and translate the failures of the read.
+
+        Args:
+            target: The path of the file as reached from the root.
+            file_path: Relative path to the file — it names the file in the errors.
+
+        Returns:
+            The bytes of the file.
+
+        Raises:
+            PermissionError: If the file cannot be read for its permissions.
+            FileNotFoundError: If the file cannot be read for any other reason.
+        """
         try:
-            data = target.read_bytes()
+            return target.read_bytes()
         except PermissionError as error:
             raise PermissionError(f"Access denied: {file_path}") from error
         except OSError as error:
             raise FileNotFoundError(f"File not found: {file_path}") from error
-
-        return {"text": data.decode("utf-8"), "source": str(target.relative_to(self._base))}

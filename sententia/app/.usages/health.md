@@ -38,4 +38,6 @@ The fields above are the report of the index of Sententia; another source gives 
 - The endpoint always answers with the status 200 — a probe reads the body to learn the state.
 - The answer never waits for a rebuild or for another request: it describes the state as it was at the last check.
 - Without a health source the body is `{"status": "ok"}` and nothing else.
+- When the health source fails, the body is `{"status": "error"}` and nothing else; the failure is written at ERROR
+  (`health source failed`) with its traceback.
 - In MCP mode the route lives next to the MCP endpoint; it is not part of the MCP protocol.

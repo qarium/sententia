@@ -114,6 +114,23 @@ class TestSententiaConfig:
             "SENTENTIA_LLM_MODEL: required (not set by CLI, environment or .env)",
         ]
 
+    def test_sententia_config_reports_env_file_that_is_not_utf8(self, settings, tmp_path) -> None:
+        env_file = tmp_path / "legacy.env"
+        env_file.write_bytes("SENTENTIA_RAG_NO_ANSWER=Нет данных\n".encode("cp1251"))
+
+        with pytest.raises(SententiaConfigError) as info:
+            SententiaConfig(env_file=str(env_file))
+
+        assert info.value.message == f"{env_file}: cannot be read as UTF-8 — expected a UTF-8 env file"
+
+    def test_sententia_config_reports_default_env_file_that_is_not_utf8(self, settings, tmp_path) -> None:
+        (tmp_path / ".env").write_bytes(b"SENTENTIA_PORT=\xff\xfe\n")
+
+        with pytest.raises(SententiaConfigError) as info:
+            SententiaConfig()
+
+        assert info.value.message == ".env: cannot be read as UTF-8 — expected a UTF-8 env file"
+
     def test_sententia_config_reports_broken_line_of_env_file(self, settings, tmp_path) -> None:
         env_file = tmp_path / "service.env"
         env_file.write_text("SENTENTIA_PORT=7000\nthis line is broken\n", encoding="utf-8")
@@ -157,6 +174,8 @@ class TestSententiaConfig:
             ("SENTENTIA_LLM_TOKEN", "llm_token", None),
             ("SENTENTIA_INDEX_PATH", "index_path", None),
             ("SENTENTIA_CHUNK_SIZE", "chunk_size", 600),
+            ("SENTENTIA_EXCLUDE_DIR_SUFFIXES", "exclude_dir_suffixes", []),
+            ("SENTENTIA_MCP_ICONS", "mcp_icons", None),
         ],
     )
     def test_sententia_config_empty_value_is_not_set(self, settings, monkeypatch, variable, field, default) -> None:
@@ -247,6 +266,11 @@ class TestSententiaConfig:
             ("SENTENTIA_LLM_MAX_TOKENS", "0", "SENTENTIA_LLM_MAX_TOKENS: 0 — expected a whole number greater than 0"),
             ("SENTENTIA_LLM_ATTEMPTS", "0", "SENTENTIA_LLM_ATTEMPTS: 0 — expected a whole number, 1 or greater"),
             ("SENTENTIA_LLM_TIMEOUT", "0", "SENTENTIA_LLM_TIMEOUT: 0 — expected a number of seconds greater than 0"),
+            (
+                "SENTENTIA_LLM_TIMEOUT",
+                "abc",
+                "SENTENTIA_LLM_TIMEOUT: abc — expected a number of seconds greater than 0",
+            ),
             ("SENTENTIA_MCP", "maybe", "SENTENTIA_MCP: maybe — expected true or false"),
             ("SENTENTIA_MCP_PATH", "mcp", "SENTENTIA_MCP_PATH: mcp — expected a path that starts with /"),
             (
@@ -366,3 +390,12 @@ class TestSententiaConfig:
         config = SententiaConfig(env_file=str(env_file))
 
         assert config.unknown_variables == ["SENTENTIA_BAZ", "SENTENTIA_FOO", "sententia_bar"]
+
+    def test_sententia_config_ignores_names_without_the_prefix_in_env_file(self, settings, tmp_path) -> None:
+        env_file = tmp_path / "service.env"
+        env_file.write_text("# a comment\nOTHER_APP=1\n\nPATH=/usr/bin\n", encoding="utf-8")
+
+        config = SententiaConfig(env_file=str(env_file))
+
+        assert config.unknown_variables == []
+        assert config.port == 8000

@@ -223,7 +223,7 @@ class Index:
 
         with self._rebuild_lock:
             candidate = self._build_published()
-            stale = self._fingerprint(warn=False) != candidate.identity["sources"]
+            stale = self._fingerprint() != candidate.identity["sources"]
 
             self._publish(candidate, stale=stale)
             logger.info(
@@ -261,7 +261,8 @@ class Index:
             return []
 
         vector = self._embed([self.settings.query_prefix + query])
-        distances, indices = state.index.search(vector, top_k)
+        # the library takes memory in proportion to the number asked for: never ask for more than the index holds
+        distances, indices = state.index.search(vector, min(top_k, len(state.chunks)))
 
         results: list[dict[str, Any]] = []
 
@@ -352,7 +353,7 @@ class Index:
 
             candidate = self._build_published()
 
-            if self._fingerprint(warn=False) != candidate.identity["sources"]:
+            if self._fingerprint() != candidate.identity["sources"]:
                 self._record_check()
                 logger.warning(
                     "rebuild discarded: the knowledge base changed during the build",
@@ -468,7 +469,7 @@ class Index:
 
     def _adopt(self, candidate: _State, taken: _State | None, started: float) -> None:
         """Decide over a built index by what the knowledge base did during the build."""
-        changed = self._fingerprint(warn=False) != candidate.identity["sources"]
+        changed = self._fingerprint() != candidate.identity["sources"]
 
         if changed and taken is not None:
             self._record_check()
@@ -595,13 +596,10 @@ class Index:
 
         return (vectors / norms).astype("float32")
 
-    def _fingerprint(self, warn: bool) -> list[list[str]]:
-        """Read every file of the knowledge base and hash its bytes.
+    def _fingerprint(self) -> list[list[str]]:
+        """Read every file of the knowledge base and hash its bytes; a file that cannot be read is left out.
 
-        Args:
-            warn: When True, a file that cannot be read writes its warning — the record of a
-                build; when False, the file is left out in silence — the warning belongs to
-                the build that follows.
+        No record is written for a file left out: the warning belongs to the build that follows.
 
         Returns:
             For every readable file: its relative path and the SHA-256 of its bytes.
@@ -611,9 +609,7 @@ class Index:
         for path in self.storage.list_files():
             try:
                 data = self.storage.read_bytes(path)
-            except OSError as error:
-                if warn:
-                    logger.warning("file skipped", extra={"path": path, "reason": _reason(error)})
+            except OSError:
                 continue
 
             fingerprint.append([path, hashlib.sha256(data).hexdigest()])
@@ -623,7 +619,7 @@ class Index:
     def _current_identity(self) -> dict[str, Any]:
         """What identifies the content of the knowledge base and the settings right now."""
         return {
-            "sources": self._fingerprint(warn=False),
+            "sources": self._fingerprint(),
             "settings": {
                 "index": self.settings.model_dump(),
                 "exclude_dir_suffixes": sorted(self.storage.exclude_dir_suffixes),

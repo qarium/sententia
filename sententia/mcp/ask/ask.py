@@ -9,7 +9,7 @@ from ...observability import log_request
 from .models import AskToolResult
 
 if TYPE_CHECKING:
-    from sententia.rag import RagPipeline
+    from ...rag import RagPipeline
 
 
 class AskTool(MCPTool):

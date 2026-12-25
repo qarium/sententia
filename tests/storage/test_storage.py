@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 from pathlib import Path
 
 import pytest
@@ -149,6 +150,18 @@ class TestStorage:
                 Storage(str(base)).read_bytes("locked.md")
         finally:
             locked.chmod(0o644)
+
+    def test_storage_read_failure_other_than_permissions_is_not_found(self, base, monkeypatch) -> None:
+        def fail(self: Path) -> bytes:
+            raise OSError(errno.EIO, "Input/output error")
+
+        monkeypatch.setattr(Path, "read_bytes", fail)
+        storage = Storage(str(base))
+
+        with pytest.raises(FileNotFoundError, match=r"^File not found: guide.md$"):
+            storage.read_file("guide.md")
+        with pytest.raises(FileNotFoundError, match=r"^File not found: guide.md$"):
+            storage.read_bytes("guide.md")
 
     def test_storage_read_file_invalid_utf8(self, base) -> None:
         (base / "broken.md").write_bytes(b"\xff\xfe not text")

@@ -10,7 +10,7 @@ from ...observability import log_request
 from .models import FileResponse
 
 if TYPE_CHECKING:
-    from sententia.storage import Storage
+    from ...storage import Storage
 
 
 class FilesResource(RESTResource):

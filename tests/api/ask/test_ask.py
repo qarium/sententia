@@ -58,6 +58,16 @@ class TestAskResource:
         assert response.model_dump() == {"answer": "Недостаточно данных для ответа на данный вопрос", "sources": []}
         assert provider.prompts == []
 
+    @pytest.mark.parametrize("top", [0, -1])
+    def test_ask_resource_top_below_one_is_a_regular_answer_without_data(self, answering_pipeline, top) -> None:
+        pipeline, provider = answering_pipeline
+        provider.failure = AssertionError("the LLM must not be asked")
+
+        response = AskResource(pipeline).post(AskRequest(query="authorization", top=top))
+
+        assert response.model_dump() == {"answer": "Недостаточно данных для ответа на данный вопрос", "sources": []}
+        assert provider.prompts == []
+
     def test_ask_resource_writes_the_request_records(self, answering_pipeline, request_log) -> None:
         pipeline, _ = answering_pipeline
 

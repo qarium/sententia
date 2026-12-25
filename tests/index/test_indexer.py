@@ -7,7 +7,10 @@ import threading
 import time
 import zipfile
 from pathlib import Path
+from unittest import mock
 
+import faiss
+import numpy as np
 import pytest
 from sententia.index import Index, IndexBuildError, IndexSettings
 from sententia.storage import Storage
@@ -55,6 +58,45 @@ def damage(path: Path, kind: str) -> None:
         with zipfile.ZipFile(path, "w") as archive:
             for name, data in entries.items():
                 archive.writestr(name, data)
+
+
+def _spoil(kind: str, manifest: dict, chunks: list) -> object:
+    """Makes the manifest or the chunks disagree with the vectors; returns the chunks to write back."""
+    if kind == "one-chunk-less":
+        return chunks[:-1]
+    if kind == "chunks-not-a-list":
+        return {"text": "Auth"}
+
+    if kind == "wrong-chunk-count":
+        manifest["chunks"] += 1
+    elif kind == "wrong-dimensions":
+        manifest["dimensions"] = 7
+    elif kind == "chunk-with-another-key":
+        chunks[0]["score"] = 0.5
+    elif kind == "no-identity":
+        del manifest["identity"]
+
+    return chunks
+
+
+def unpair(path: Path, kind: str) -> None:
+    """Rewrites a complete archive so that its parts disagree; the file still opens and its entries still parse."""
+    with zipfile.ZipFile(path) as archive:
+        entries = {name: archive.read(name) for name in archive.namelist()}
+
+    if kind == "vectors-of-another-index":
+        entries["vectors.bin"] = faiss.serialize_index(faiss.IndexFlatIP(8)).tobytes()
+    elif kind == "vectors-not-an-index":
+        entries["vectors.bin"] = b""
+    else:
+        manifest = json.loads(entries["manifest.json"])
+        chunks = _spoil(kind, manifest, json.loads(entries["chunks.json"]))
+        entries["manifest.json"] = json.dumps(manifest).encode("utf-8")
+        entries["chunks.json"] = json.dumps(chunks).encode("utf-8")
+
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in entries.items():
+            archive.writestr(name, data)
 
 
 @pytest.fixture
@@ -238,11 +280,29 @@ class TestIndex:
         assert "Intro text." in texts(index)
         assert "Outro text." in texts(index)
 
+    def test_search_keeps_an_unclosed_fence_in_the_prose(self, write, tmp_path) -> None:
+        write("code.md", "Intro text.\n```python\nprint('x')\n")
+
+        with_blocks = Index(Storage(str(tmp_path)))
+        without_blocks = Index(Storage(str(tmp_path)), settings=IndexSettings(index_code_blocks=False))
+
+        for built in (with_blocks, without_blocks):
+            assert "```python" in texts(built)
+            assert "print('x')" in texts(built)
+            assert "Intro text." in texts(built)
+
     def test_search_index_uses_chunk_size_and_overlap(self, knowledge_base, tmp_path) -> None:
         small = Index(Storage(str(tmp_path)), settings=IndexSettings(chunk_size=20, chunk_overlap=5))
 
         assert len(small.chunks) == 5
         assert all(len(chunk["text"]) <= 20 for chunk in small.chunks)
+
+    def test_chunk_ends_before_a_newline_inside_its_last_fifth(self, write, tmp_path) -> None:
+        write("notes.md", "a" * 92 + "\n" + "b" * 50)  # the newline falls into the last 20 of the first 100 characters
+
+        index = Index(Storage(str(tmp_path)), settings=IndexSettings(chunk_size=100, chunk_overlap=10))
+
+        assert [chunk["text"] for chunk in index.chunks] == ["a" * 92, "a" * 10 + "\n" + "b" * 50]
 
     def test_search_on_an_empty_index_returns_nothing(self, tmp_path) -> None:
         index = Index(Storage(str(tmp_path)))
@@ -256,6 +316,30 @@ class TestIndex:
 
     def test_search_with_top_above_the_number_of_chunks(self, index) -> None:
         assert len(index.search("authorization", 50)) == 2
+
+    def test_search_asks_the_library_for_no_more_than_the_index_holds(self, index, monkeypatch) -> None:
+        asked: list[int] = []
+        search = faiss.IndexFlatIP.search
+
+        def spy(self, vector, k):
+            asked.append(k)
+            return search(self, vector, min(k, self.ntotal))
+
+        monkeypatch.setattr(faiss.IndexFlatIP, "search", spy)
+
+        assert len(index.search("authorization", 10**9)) == 2
+
+        assert asked == [2]
+
+    def test_search_ends_the_results_at_an_index_of_minus_one(self, index, monkeypatch) -> None:
+        library = mock.Mock()
+        library.search.return_value = (np.array([[0.9, 0.8, 0.7]]), np.array([[0, 1, -1]]))
+        monkeypatch.setattr(index, "_state", index._state._replace(index=library))
+
+        results = index.search("authorization", 50)
+
+        assert [(item["source"], item["score"]) for item in results] == [("auth.md", 0.9), ("docs/setup.md", 0.8)]
+        assert library.search.call_args.args[1] == 2
 
     def test_index_persistent_builds_and_saves_one_zip_file(self, knowledge_base, tmp_path) -> None:
         path = tmp_path / "data" / "index.bin"
@@ -360,6 +444,34 @@ class TestIndex:
 
         assert ("INFO", "index built") in events(caplog)
         assert len(index.chunks) == 2
+        assert Index(Storage(str(tmp_path)), str(path)).is_stale() is False  # the file was replaced by a complete one
+
+    @pytest.mark.parametrize(
+        "kind",
+        [
+            "one-chunk-less",
+            "wrong-chunk-count",
+            "wrong-dimensions",
+            "chunk-with-another-key",
+            "chunks-not-a-list",
+            "no-identity",
+            "vectors-of-another-index",
+            "vectors-not-an-index",
+        ],
+    )
+    def test_index_rebuilds_when_persisted_file_is_inconsistent(self, knowledge_base, tmp_path, caplog, kind) -> None:
+        path = tmp_path / "index.bin"
+        Index(Storage(str(tmp_path)), str(path))
+        unpair(path, kind)
+        with zipfile.ZipFile(path) as archive:
+            json.loads(archive.read("manifest.json"))  # the file opens: its parts are what disagree
+        caplog.set_level(logging.INFO)
+        caplog.clear()
+
+        index = Index(Storage(str(tmp_path)), str(path))
+
+        assert ("INFO", "index built") in events(caplog)
+        assert [chunk["source"] for chunk in index.chunks] == ["auth.md", "docs/setup.md"]
         assert Index(Storage(str(tmp_path)), str(path)).is_stale() is False  # the file was replaced by a complete one
 
     def test_index_fails_when_model_cannot_be_loaded(self, knowledge_base, tmp_path) -> None:
@@ -488,6 +600,37 @@ class TestIndex:
         assert AUTH_TEXT in texts(holders[0])
         (record,) = [record for record in caplog.records if record.message == "index built"]
         assert (record.files, record.stale) == (2, True)
+
+    def test_start_on_a_stale_index_discards_a_rebuild_when_files_change_meanwhile(
+        self, knowledge_base, tmp_path, gated, caplog
+    ) -> None:
+        path = str(tmp_path / "index.bin")
+        Index(Storage(str(tmp_path)), path)
+        (tmp_path / "auth.md").write_text(CHANGED, encoding="utf-8")
+        saved = Path(path).read_bytes()
+        storage, gate = gated()
+        gate.arm(4)  # the check of the start reads 1-2, the build reads 3-4: the build is blocked on its second file
+        caplog.set_level(logging.INFO)
+        caplog.clear()
+        holders: list[Index] = []
+        thread = run(lambda: holders.append(Index(storage, path)))
+        try:
+            assert gate.reached.wait(5)
+            (tmp_path / "auth.md").write_text("# Auth\n\nChanged again while building.", encoding="utf-8")
+        finally:
+            gate.release.set()
+            thread.join(5)
+
+        assert events(caplog) == [("WARNING", "rebuild discarded: the knowledge base changed during the build")]
+        assert holders[0].health()["stale"] is True
+        assert AUTH_TEXT in texts(holders[0])
+        assert Path(path).read_bytes() == saved
+        caplog.clear()
+
+        assert holders[0].refresh() is True
+
+        assert "Changed again" in texts(holders[0])
+        assert events(caplog) == [("INFO", "index check"), ("INFO", "index rebuilt")]
 
     def test_refresh_rebuilds_a_stale_index(self, index, write, caplog) -> None:
         caplog.set_level(logging.INFO)

@@ -293,9 +293,10 @@ Returns list of `{ text, source, score }`.
 
 **`ask`** — Ask a question and get an answer based on indexed documents.
 
-| Parameter | Type     | Default | Description        |
-|-----------|----------|---------|--------------------|
-| `query`   | `string` | —       | Question to answer |
+| Parameter   | Type                | Default   | Description                                                                   |
+|-------------|---------------------|-----------|-------------------------------------------------------------------------------|
+| `query`     | `string`            | —         | Question to answer                                                            |
+| `top`       | `integer \| null`   | `null`    | Number of context chunks; `null` — the number the pipeline is configured with |
 
 Returns `{ answer, sources }`.
 

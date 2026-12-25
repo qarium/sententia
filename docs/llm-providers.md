@@ -123,8 +123,8 @@ answer = provider.generate("Your prompt")
 
 ## Protocol Matching
 
-| `--llm-protocol` | Provider | Token |
-|-------------------|----------|-------|
-| `openai` | `OpenaiProvider` | Required |
-| `ollama` | `OpenaiProvider` | Not required |
-| `anthropic` | `AnthropicProvider` | Required |
+| `--llm-protocol`    | Provider            | Token                                                                        |
+|---------------------|---------------------|------------------------------------------------------------------------------|
+| `openai`            | `OpenaiProvider`    | Optional — `Authorization: Bearer` is sent when `SENTENTIA_LLM_TOKEN` is set |
+| `ollama`            | `OpenaiProvider`    | Not required                                                                 |
+| `anthropic`         | `AnthropicProvider` | Required                                                                     |

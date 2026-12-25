@@ -344,7 +344,8 @@ def read_env_file(env_file: str | None) -> tuple[dict[str, str], list[str], list
 
     Returns:
         The values of the settings found in the file under their field names, one failure line per line that
-        does not parse and for a file that cannot be read, and the names with the prefix that are not settings.
+        does not parse and for a file that cannot be read or is not UTF-8, and the names with the prefix that
+        are not settings.
     """
     path = env_file or DEFAULT_ENV_FILE
     values: dict[str, str] = {}
@@ -359,6 +360,8 @@ def read_env_file(env_file: str | None) -> tuple[dict[str, str], list[str], list
             return values, failures, unknown
 
         failures.append(f"{path}: cannot be read ({error.strerror}) — expected an existing, readable env file")
+    except UnicodeDecodeError:
+        failures.append(f"{path}: cannot be read as UTF-8 — expected a UTF-8 env file")
 
     return values, failures, unknown
 
