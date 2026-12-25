@@ -183,6 +183,8 @@ Returns `{ text, source }`.
 
 ## Development
 
+The project needs Python 3.11 or newer.
+
 Clone and install with dev dependencies:
 
 ```bash

@@ -2,6 +2,8 @@
 
 ## Installation
 
+Sententia needs Python 3.11 or newer.
+
 Install Sententia and its dependencies:
 
 ```bash

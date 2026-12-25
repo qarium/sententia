@@ -17,6 +17,8 @@ Sententia indexes Markdown files using FAISS + Sentence-Transformers and provide
 
 ## Quick Start
 
+The project needs Python 3.11 or newer.
+
 ```bash
 python -m sententia /path/to/markdown/docs \
   --llm-protocol openai \
