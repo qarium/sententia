@@ -35,14 +35,18 @@ The results are ordered by `score`, from the highest (the cosine similarity). A 
 
 ## ask
 
-Q&A with RAG pipeline.
+Q&A over the knowledge base — the question is answered from the indexed documents by the RAG pipeline.
 
-**Parameters:**
+**Title:** `ask` — equal to the name.
+
+**Hints:** read-only, idempotent, closed world — the tool only reads, can be repeated without effect and knows no world outside the knowledge base.
+
+**Arguments:**
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `query` | `str` | — | Question text |
-| `top` | `int \| null` | `null` | Number of context chunks for RAG. Falls back to server default |
+| `query` | `str` | — | The question |
+| `top` | `int \| null` | `null` | Number of context chunks. `null` — the number the pipeline is configured with |
 
 **Result:**
 
@@ -52,6 +56,13 @@ Q&A with RAG pipeline.
   "sources": ["docs/auth.md", "docs/setup.md"]
 }
 ```
+
+The answer to the question and the paths of the files it is based on. When the knowledge base has no data for the question, the answer is the no-data text («Недостаточно данных для ответа на данный вопрос») and `sources` is empty — a regular result, not an error.
+
+!!! error "Tool errors"
+    The model receives one tool error:
+
+    - `LLM unavailable` — the LLM did not answer: a timeout, an error status or the attempts exhausted. The question cannot be answered now; every failure of the LLM reaches the model under this one text.
 
 ## files
 

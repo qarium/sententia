@@ -1,58 +1,81 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from time import monotonic
+from typing import TYPE_CHECKING
 
 from ...endpoints import MCPTool
-from ...llm.provider.errors import LLMProviderError
-from ...rag import rag
+from ...llm.provider import LLMProviderError
+from ...observability import log_request
 from .models import AskToolResult
 
 if TYPE_CHECKING:
-    from sententia.index import Index
-    from sententia.llm.provider import Provider
+    from sententia.rag import RagPipeline
 
 
 class AskTool(MCPTool):
-    """MCP tool for RAG question answering over indexed documents."""
+    """MCP tool ask — answers a question from the knowledge base."""
 
     name = "ask"
     description = "Ask a question and get an answer based on indexed documents"
 
-    def __init__(
-        self,
-        index: Index,
-        llm_provider: Provider,
-        top: int = 10,
-        **kwargs: Any,
-    ) -> None:
-        """Initialize ask tool.
+    def __init__(self, rag: RagPipeline) -> None:
+        """Take the RAG pipeline that answers.
 
         Args:
-            index: Index instance for semantic search.
-            llm_provider: Provider instance for answer generation.
-            top: Number of search results to include in context.
-            **kwargs: Additional keyword arguments passed to MCPTool.
+            rag: The RAG pipeline that answers.
         """
-        super().__init__(**kwargs)
-
-        self._index = index
-        self._llm_provider = llm_provider
-        self._top = top
+        self._rag = rag
 
     def execute(self, query: str, top: int | None = None) -> AskToolResult:
-        """Execute RAG question answering and return answer with sources.
+        """Answer a question.
+
+        A question with no data is a regular result — the no-data text and no source.
+        An unavailable LLM — `LLMProviderError` — leaves the tool as it is; the failure
+        is written to the record of the request before it is raised, and `expected_failure`
+        turns it into the one text the model receives.
 
         Args:
-            query: User question text.
-            top: Number of search results to include. Falls back to constructor default.
+            query: The question.
+            top: Number of context chunks. None — the number the pipeline is configured with.
 
         Returns:
-            Ask result with generated answer and source references.
-        """
-        try:
-            actual_top = top if top is not None else self._top
-            result = rag.ask(query, self._index, self._llm_provider, actual_top)
-        except LLMProviderError as exc:
-            raise LLMProviderError(f"Failed to generate answer: {exc}") from exc
+            The answer and its sources.
 
-        return AskToolResult(answer=result["answer"], sources=result["sources"])
+        Raises:
+            LLMProviderError: The LLM failed after the attempts.
+        """
+        started_at = monotonic()
+
+        try:
+            answer = self._rag.ask(query, top)
+        except LLMProviderError:
+            log_request("ask", {"top": top}, started_at, error="llm_unavailable")
+            raise
+
+        result = AskToolResult(answer=answer["answer"], sources=answer["sources"])
+
+        log_request(
+            "ask",
+            {"top": top},
+            started_at,
+            results=len(result.sources),
+            query=query,
+            response=result,
+        )
+
+        return result
+
+    def expected_failure(self, error: Exception) -> str | None:
+        """Name the failure the tool expects.
+
+        Args:
+            error: The failure raised when the tool is executed.
+
+        Returns:
+            "LLM unavailable" for `LLMProviderError` — the text tells the model that the
+            question cannot be answered now; None for any other failure.
+        """
+        if isinstance(error, LLMProviderError):
+            return "LLM unavailable"
+
+        return None
