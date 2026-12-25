@@ -4,6 +4,20 @@ The MCP Server is available when started with the `--mcp` flag. Transport: Strea
 
 Clients connect via SSE to `http://<host>:<port>/mcp`.
 
+## Server metadata
+
+On `initialize` a client learns about the server beside its name:
+
+| Metadata | Setting | Default |
+|----------|---------|---------|
+| Title | `SENTENTIA_MCP_TITLE` | `"Sententia"` |
+| Instructions | `SENTENTIA_MCP_INSTRUCTIONS` | English default text |
+| Website URL | `SENTENTIA_MCP_WEBSITE_URL` | `"https://qarium.github.io/sententia/"` |
+| Version | the version of the package | — |
+| Icons | `SENTENTIA_MCP_ICONS` | `None` |
+
+The instructions guide the model that uses the server: search first, then ask, and read a full source page with files. An empty value is not passed to the client — the server tells only what is set; a version left empty reaches the client as `0.0.0`, and `SENTENTIA_MCP_ICONS` accepts a comma-separated list of `http` or `https` URLs.
+
 ## search
 
 Semantic search over the knowledge base.
