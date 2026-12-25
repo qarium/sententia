@@ -9,7 +9,7 @@ Sources of this document:
 - Project practices: `.goga/usages/conventions.md` and the 13 files under `.goga/usages/cooks/`.
 - The code of the branch `upd-index`, read file by file: 45 Python modules of the package and the 44 Python files under `tests/` (22 of them test modules).
 
-Every statement about a third-party library below was checked against the installed sources, not assumed. The versions used for the checks: MCP SDK 2.4.1 (`mcp-types` 2.4.1), FastAPI 0.168.4, Starlette 1.11.2, uvicorn 0.58.0, httpx 0.29.0, pydantic 2.14.4, pydantic-settings 2.16.4 (the sources hook of the configuration was also exercised on 2.7.0, the declared minimum), python-dotenv 1.2.4, FAISS 1.16.1; the interpreters were Python 3.12.16 and Python 3.11.2 — the whole prototype suite passed on both. The embedding model was never loaded: a stand-in took its place, so no check of this stage involved the real model. Where a trace depends on such a fact, the fact is named in the checkpoint. The algorithms and every test were exercised end to end on a throw-away prototype outside the project tree; the prototype is not a deliverable, and no file of `/workspace/sententia` or `/workspace/tests` was changed by this stage apart from the approved edit of the configuration contract and its practice file.
+Every statement about a third-party library below was checked against the installed sources, not assumed. The versions used for the checks: MCP SDK 2.4.1 (`mcp-types` 2.4.1), FastAPI 0.168.4, Starlette 1.11.2, uvicorn 0.58.0, httpx 0.29.0, pydantic 2.14.4, pydantic-settings 2.16.4 (the sources hook of the configuration was also exercised on 2.7.0, the declared minimum), python-dotenv 1.2.4, FAISS 1.16.1; the interpreters were Python 3.12.16 and Python 3.11.2 — the whole prototype suite passed on both. The embedding model was never loaded: a stand-in took its place, so no check of this stage involved the real model. Where a trace depends on such a fact, the fact is named in the checkpoint. The algorithms and every test of the prototype were exercised end to end on a throw-away prototype outside the project tree; the two tests added at the design review are verified by tracing only. The prototype is not a deliverable, and no file of `/workspace/sententia` or `/workspace/tests` was changed by this stage apart from the approved edit of the configuration contract and its practice file.
 
 ---
 
@@ -688,7 +688,7 @@ One trace per contract entry point, in the order the cells depend on each other.
 3. **Step**: `self._embed([query_prefix + query])` — waits at most one batch of a build (the model lock), never for a rebuild.
 4. **Step**: `state.index.search(vector, top)` → the `top` nearest vectors; an index of `-1` (fewer vectors than asked) ends the list.
 5. **Step**: `{"text", "source", "score"}` from the chunks of the same state → a request works with either the previous or the new state, never with a mixture, because the state was taken once in step 2 — passed (IDX-7).
-6. **Step**: DEBUG `search completed` with `best_score` (the first score or `None`) and `results`.
+6. **Step**: DEBUG `search completed` with `best_score` (the first score or `None`) and `results` — the number of results, as in every record.
 7. **Output**: the results sorted by score from the highest, not filtered by score.
 
 #### Checkpoint Summary
@@ -1012,6 +1012,7 @@ One trace per contract entry point, in the order the cells depend on each other.
 
 #### Checkpoint Summary
 - The REST endpoints keep their request and response formats; the MCP tools keep the structure of their results: passed.
+- `top` of `AskRequest` and of the two MCP tools carries no range, unlike `SearchRequest` (1 to 100) — intentional, as the code of today: a number below one is served as an empty search (the no-data answer, the text `[]`): passed.
 
 ### Trace: `main`
 
@@ -1695,7 +1696,7 @@ The function of the cell.
 3. vector = embed([query_prefix + query])
 4. distances, indices = state.index.search(vector, top_k)
 5. results = for every position until an index of -1: the chunk of the state with its score
-6. WRITE DEBUG "search completed" (best_score, results)
+6. WRITE DEBUG "search completed" (best_score, results — the number of results)
 7. RETURN results
 ```
 
@@ -1826,7 +1827,7 @@ The function of the cell.
 | WARNING | `non-empty index replaced by an empty one` | — |
 | ERROR | `index save failed` | `path`, with the traceback |
 | ERROR | `index rebuild failed; the stale index stays in use` (the start, with a stale index in use), `index rebuild failed; the index in use stays untouched` (`refresh`, `index_directory`) | with the traceback |
-| DEBUG | `search completed` | `best_score`, `results` |
+| DEBUG | `search completed` | `best_score`, `results` (the number of results) |
 
 ### `SententiaApp`
 
@@ -2216,7 +2217,7 @@ The function of the cell.
 
   | Failure | Raised by | REST | MCP | Record |
   |---------|-----------|------|-----|--------|
-  | File missing, outside the base, in an excluded directory, not decodable | `Storage.read_file` | 404 `File not found: <path>` | tool error `File not found: <path>` | INFO `request failed`, `error="not_found"` |
+  | File missing, outside the base, in an excluded directory, not decodable | `Storage.read_file` | 404 — `File not found: <path>`; for a file that is not decodable, the text of the decoding error | tool error `File not found: <path>` | INFO `request failed`, `error="not_found"` |
   | File cannot be read | `Storage.read_file` | 403 `Access denied: <path>` | tool error `Access denied: <path>` | INFO `request failed`, `error="access_denied"` |
   | LLM unavailable after the attempts, no place, timeout, another status | `Provider.generate` | 502 with the text (`LLM unavailable` after the attempts) | tool error `LLM unavailable` | INFO `request failed`, `error="llm_unavailable"`; WARNING per repeated attempt |
   | Unexpected exception in an endpoint | any | 500; uvicorn logs it | generic tool error `Error executing tool <name>`; the SDK logs it | ERROR with the traceback by the server |
@@ -2236,7 +2237,7 @@ The function of the cell.
   - `IndexSettings` — the chunk size and the overlap at creation.
   - `RagPipeline` — the template and the default number at creation; `SententiaConfig` applies the same rule to `rag_prompt`.
   - `Provider` — timeout, attempts and token limit at creation.
-  - REST — the request models (pydantic): `top` of `/search` from 1 to 100; an invalid body is a 422 of FastAPI before the handler runs.
+  - REST — the request models (pydantic): `top` of `/search` from 1 to 100; an invalid body is a 422 of FastAPI before the handler runs. The `top` of `/ask` and of the two MCP tools carries no range — by design, as the code of today: a number below one reaches `Index.search`, which returns no results, so ask answers with the no-data text without calling the LLM and the search tool returns `[]`.
   - MCP — the SDK validates the arguments against the schema derived from the annotations; invalid arguments are a tool error of the SDK.
   - Path — `Storage` never lets a path escape the root; a file that is not in the knowledge base is not found.
 
@@ -2458,7 +2459,7 @@ The project-level practices were read against the installed libraries and are ac
 
 ## Test Stack Trace
 
-Every test below was executed against the prototype together with all the others. The registry names the files, the fixtures and the helpers; the three sections that follow hold one block per test function.
+Every test below was executed against the prototype together with all the others — except the two marked «added at the design review», which are verified by tracing only. The registry names the files, the fixtures and the helpers; the three sections that follow hold one block per test function.
 
 ### General Setup
 
@@ -2933,7 +2934,7 @@ def run(coroutine):
 | Test file | Source under test | Positive | Negative | Edge |
 |-----------|--------------------|----------|----------|------|
 | `tests/observability/test_init.py` | `sententia/observability/__init__.py` | 1 | 0 | 0 |
-| `tests/observability/test_records.py` | `sententia/observability/records.py` | 6 | 0 | 3 |
+| `tests/observability/test_records.py` | `sententia/observability/records.py` | 6 | 0 | 4 |
 | `tests/observability/test_logging_config.py` | `sententia/observability/logging_config.py` | 5 | 2 | 2 |
 | `tests/config/test_errors.py` | `sententia/config/errors.py` | 1 | 0 | 0 |
 | `tests/config/test_config.py` | `sententia/config/config.py` | 10 | 12 | 6 |
@@ -2943,7 +2944,7 @@ def run(coroutine):
 | `tests/storage/test_storage.py` | `sententia/storage/storage.py` | 6 | 7 | 6 |
 | `tests/llm/provider/test_errors.py` | `sententia/llm/provider/errors.py` | 3 | 0 | 0 |
 | `tests/llm/provider/test_retry.py` | `sententia/llm/provider/retry.py` | 2 | 0 | 2 |
-| `tests/llm/provider/test_provider.py` | `sententia/llm/provider/provider.py` | 10 | 6 | 7 |
+| `tests/llm/provider/test_provider.py` | `sententia/llm/provider/provider.py` | 10 | 7 | 7 |
 | `tests/llm/openai/test_provider.py` | `sententia/llm/openai/provider.py` | 7 | 7 | 1 |
 | `tests/llm/anthropic/test_provider.py` | `sententia/llm/anthropic/provider.py` | 5 | 6 | 0 |
 | `tests/index/test_errors.py` | `sententia/index/errors.py` | 1 | 0 | 0 |
@@ -2970,22 +2971,19 @@ def run(coroutine):
 | `tests/test_mcp_integration.py` | `sententia (root), sententia/app, the three MCP tools — MCP mode end to end` | 5 | 2 | 0 |
 | `tests/test_main_integration.py` | `sententia/__main__.py with sententia/cli and sententia/config` | 3 | 1 | 0 |
 
-37 test files, 335 test functions, 442 test cases with the parametrized ones (207 positive, 159 negative, 76 edge). The files to remove from the suite of today are listed under Additional Instructions.
+37 test files, 337 test functions, 444 test cases with the parametrized ones (207 positive, 160 negative, 77 edge). The files to remove from the suite of today are listed under Additional Instructions. Two of the tests — `test_generate_raises_a_late_failure_that_is_not_repeatable_as_it_is` and `test_format_renders_a_message_with_percent_arguments` — were added at the design review and are verified by tracing only.
 
 Imports and helpers of every test file — the tests below use these names:
 
 `tests/observability/test_init.py`:
 
 ```python
-```python
 from __future__ import annotations
 import sententia.observability as facade
-```
 ```
 
 `tests/observability/test_records.py`:
 
-```python
 ```python
 from __future__ import annotations
 import json
@@ -2994,42 +2992,63 @@ import sys
 from unittest import mock
 from sententia.api.search.models import SearchResponse, SearchResultItem
 from sententia.observability import JsonFormatter, TextFormatter, log_request, records
-```
+
+
+def make_record(level: int, message: str, **extra: object) -> logging.LogRecord:
+    return logging.getLogger("sententia.demo").makeRecord(
+        "sententia.demo", level, __file__, 1, message, None, None, None, extra
+    )
+
+
+def failing_record(level: int, message: str, **extra: object) -> logging.LogRecord:
+    try:
+        raise RuntimeError("inner failure")
+    except RuntimeError:
+        record = make_record(level, message, **extra)
+        record.exc_info = sys.exc_info()
+        return record
 ```
 
 `tests/observability/test_logging_config.py`:
 
-```python
 ```python
 from __future__ import annotations
 import logging
 import pytest
 from sententia.observability import TextFormatter, apply_logging_config, build_logging_config
 ```
-```
 
 `tests/config/test_errors.py`:
 
 ```python
-```python
 from __future__ import annotations
 from sententia.config import SententiaConfigError
-```
 ```
 
 `tests/config/test_config.py`:
 
 ```python
-```python
 from __future__ import annotations
 import pytest
 from sententia.config import SententiaConfig, SententiaConfigError
-```
+
+
+@pytest.fixture
+def settings(tmp_path, monkeypatch) -> dict[str, str]:
+    """The required settings of the service, valid for an existing directory."""
+    values = {
+        "SENTENTIA_DATA_DIR": str(tmp_path),
+        "SENTENTIA_LLM_PROTOCOL": "openai",
+        "SENTENTIA_LLM_URL": "https://api.example.com",
+        "SENTENTIA_LLM_MODEL": "gpt-4",
+    }
+    for name, value in values.items():
+        monkeypatch.setenv(name, value)
+    return values
 ```
 
 `tests/cli/test_cli.py`:
 
-```python
 ```python
 from __future__ import annotations
 import inspect
@@ -3037,11 +3056,9 @@ from unittest import mock
 import pytest
 from sententia.cli import ParseCliResult, parse_cli_args
 ```
-```
 
 `tests/endpoints/test_rest.py`:
 
-```python
 ```python
 from __future__ import annotations
 from typing import Any
@@ -3053,11 +3070,9 @@ class EchoResource(RESTResource):
     def post(self, text: str) -> dict[str, Any]:
         return {"text": text}
 ```
-```
 
 `tests/endpoints/test_mcp.py`:
 
-```python
 ```python
 from __future__ import annotations
 import pytest
@@ -3069,32 +3084,45 @@ class LookupTool(MCPTool):
     def execute(self, key: str) -> str:
         return key
 ```
-```
 
 `tests/storage/test_storage.py`:
 
-```python
 ```python
 from __future__ import annotations
 from pathlib import Path
 import pytest
 from sententia.storage import Storage
-```
+
+
+def write(root: Path, relative: str, text: str = "# Title\n\nSome text.") -> Path:
+    target = root / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, encoding="utf-8")
+    return target
+
+
+@pytest.fixture
+def base(tmp_path: Path) -> Path:
+    write(tmp_path, "guide.md", "# Guide")
+    write(tmp_path, "docs/auth.md", "# Auth")
+    write(tmp_path, "docs/sub/deep.md", "# Deep")
+    write(tmp_path, "notes/.obsidian/workspace.md", "# Workspace")
+    write(tmp_path, "site/.next/cache.md", "# Cache")
+    write(tmp_path, "wiki.next.md", "# Wiki")
+    write(tmp_path, "script.py", "print('hi')")
+    return tmp_path
 ```
 
 `tests/llm/provider/test_errors.py`:
 
 ```python
-```python
 from __future__ import annotations
 import pytest
 from sententia.llm.provider import LLMProviderError
 ```
-```
 
 `tests/llm/provider/test_retry.py`:
 
-```python
 ```python
 from __future__ import annotations
 import email.utils
@@ -3103,11 +3131,9 @@ import httpx
 import pytest
 from sententia.llm.provider import retry_after_seconds
 ```
-```
 
 `tests/llm/provider/test_provider.py`:
 
-```python
 ```python
 from __future__ import annotations
 import logging
@@ -3158,12 +3184,39 @@ class Blocking(Provider):
         Blocking.release.wait(5)
         return "late"
 places_lock = threading.Lock()
-```
+
+
+def ok(text: str = "the answer") -> httpx.Response:
+    return httpx.Response(200, json={"choices": [{"message": {"content": text}}]})
+
+
+def transport_error(error: type[httpx.HTTPError]) -> httpx.HTTPError:
+    return error("failure", request=httpx.Request("POST", "http://api.example.com/v1/x"))
+
+
+def repeatable(retry_after: float | None = None) -> LLMProviderError:
+    return LLMProviderError("status 503", retryable=True, retry_after=retry_after)
+
+
+@pytest.fixture(autouse=True)
+def own_places(monkeypatch) -> None:
+    monkeypatch.setattr(Provider, "_places", threading.BoundedSemaphore(8))
+
+
+@pytest.fixture
+def blocking_gate(monkeypatch) -> tuple[type[Blocking], threading.Event]:
+    monkeypatch.setattr(Blocking, "entered", 0)
+    monkeypatch.setattr(Blocking, "full", threading.Event())
+    monkeypatch.setattr(Blocking, "release", threading.Event())
+    return Blocking, Blocking.release
+
+
+def warnings(caplog) -> list[tuple[int, str, float]]:
+    return [(record.attempt, record.reason, record.pause) for record in caplog.records if record.levelname == "WARNING"]
 ```
 
 `tests/llm/openai/test_provider.py`:
 
-```python
 ```python
 from __future__ import annotations
 import json
@@ -3173,12 +3226,22 @@ import pytest
 from sententia.llm import OpenaiProvider
 from sententia.llm.provider import LLMProviderError, Provider
 URL = "http://api.example.com/v1/chat/completions"
-```
+
+
+def ok(text: str = "the answer") -> httpx.Response:
+    return httpx.Response(200, json={"choices": [{"message": {"content": text}}]})
+
+
+def transport_error(error: type[httpx.HTTPError]) -> httpx.HTTPError:
+    return error("failure", request=httpx.Request("POST", URL))
+
+
+def provider(**kwargs) -> OpenaiProvider:
+    return OpenaiProvider("http://api.example.com", "gpt-4", "tok", **kwargs)
 ```
 
 `tests/llm/anthropic/test_provider.py`:
 
-```python
 ```python
 from __future__ import annotations
 import json
@@ -3188,32 +3251,38 @@ import pytest
 from sententia.llm import AnthropicProvider
 from sententia.llm.provider import LLMProviderError, Provider
 URL = "http://api.example.com/v1/messages"
-```
+
+
+def ok(text: str = "the answer") -> httpx.Response:
+    return httpx.Response(200, json={"content": [{"type": "text", "text": text}]})
+
+
+def transport_error(error: type[httpx.HTTPError]) -> httpx.HTTPError:
+    return error("failure", request=httpx.Request("POST", URL))
+
+
+def provider(**kwargs) -> AnthropicProvider:
+    return AnthropicProvider("http://api.example.com", "claude-3", "key", **kwargs)
 ```
 
 `tests/index/test_errors.py`:
 
 ```python
-```python
 from __future__ import annotations
 from sententia.index import IndexBuildError
-```
 ```
 
 `tests/index/test_settings.py`:
 
-```python
 ```python
 from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 from sententia.index import IndexSettings
 ```
-```
 
 `tests/index/test_indexer.py`:
 
-```python
 ```python
 from __future__ import annotations
 import hashlib
@@ -3230,12 +3299,62 @@ AUTH = "# Auth\n\nAuthorization uses OAuth two."
 AUTH_TEXT = "Auth\n\nAuthorization uses OAuth two."
 CHANGED = "# Auth\n\nTotally different words now."
 CHANGED_TEXT = "Auth\n\nTotally different words now."
-```
+
+
+def events(caplog) -> list[tuple[str, str]]:
+    return [(record.levelname, record.message) for record in caplog.records if record.name == "sententia.index.indexer"]
+
+
+def texts(index: Index) -> str:
+    return " ".join(chunk["text"] for chunk in index.chunks)
+
+
+def texts_of(results: list[dict]) -> str:
+    return " ".join(item["text"] for item in results)
+
+
+def run(target) -> threading.Thread:
+    thread = threading.Thread(target=target)
+    thread.start()
+    return thread
+
+
+def damage(path: Path, kind: str) -> None:
+    if kind == "garbage":
+        path.write_bytes(b"not an archive")
+        return
+    with zipfile.ZipFile(path) as archive:
+        entries = {name: archive.read(name) for name in archive.namelist()}
+    if kind == "truncated":
+        data = path.read_bytes()
+        path.write_bytes(data[: len(data) // 2])
+    elif kind == "old-format":
+        manifest = json.loads(entries["manifest.json"])
+        manifest["format_version"] = 99
+        entries["manifest.json"] = json.dumps(manifest).encode("utf-8")
+    elif kind == "no-vectors":
+        del entries["vectors.bin"]
+    if kind != "truncated":
+        with zipfile.ZipFile(path, "w") as archive:
+            for name, data in entries.items():
+                archive.writestr(name, data)
+
+
+@pytest.fixture
+def failing_save(monkeypatch):
+    """Makes the move of the temporary file into place fail — the way a full disk would."""
+
+    def start(message: str = "disk full") -> None:
+        def refuse(source, destination) -> None:
+            raise OSError(message)
+
+        monkeypatch.setattr("sententia.index.indexer.os.replace", refuse)
+
+    return start
 ```
 
 `tests/rag/test_rag.py`:
 
-```python
 ```python
 from __future__ import annotations
 import inspect
@@ -3244,21 +3363,21 @@ from sententia.index import Index, IndexSettings
 from sententia.llm.provider import LLMProviderError
 from sententia.rag import DEFAULT_NO_ANSWER, DEFAULT_PROMPT_TEMPLATE, RagPipeline, ask
 from sententia.storage import Storage
-```
+
+
+def re_escape(message: str) -> str:
+    return message.replace("{", "\\{").replace("}", "\\}")
 ```
 
 `tests/app/test_models.py`:
 
 ```python
-```python
 from __future__ import annotations
 from sententia.app import McpServerInfo
-```
 ```
 
 `tests/app/test_periodic.py`:
 
-```python
 ```python
 from __future__ import annotations
 import logging
@@ -3266,12 +3385,30 @@ import threading
 import time
 import pytest
 from sententia.app.periodic import PeriodicJob
-```
+
+
+@pytest.fixture
+def tick():
+    """A job that records the time of every run on a monotonic clock and can be told to fail."""
+
+    class Tick:
+        def __init__(self) -> None:
+            self.times: list[float] = []
+            self.fail_at: set[int] = set()
+            self.lock = threading.Lock()
+
+        def __call__(self) -> None:
+            with self.lock:
+                self.times.append(time.monotonic())
+                number = len(self.times)
+            if number in self.fail_at:
+                raise RuntimeError(f"run {number} failed")
+
+    return Tick()
 ```
 
 `tests/app/test_app.py`:
 
-```python
 ```python
 from __future__ import annotations
 import inspect
@@ -3296,42 +3433,61 @@ class Echo(RESTResource):
 
     def post(self, text: str) -> dict[str, str]:
         return {"text": text}
-```
+
+
+def listed(server: MCPServer) -> dict[str, Any]:
+    async def read() -> dict[str, Any]:
+        return {tool.name: tool for tool in (await server.list_tools())}
+
+    return run(read())
+
+
+def call(server: MCPServer, name: str, arguments: dict[str, Any]) -> Any:
+    async def invoke() -> Any:
+        async with Client(server) as client:
+            return await client.call_tool(name, arguments)
+
+    return run(invoke())
+
+
+def connect_legacy(server: MCPServer) -> tuple[Any, Any]:
+    async def connect() -> tuple[Any, Any]:
+        async with Client(server, mode="legacy") as client:
+            return client.server_info, client.instructions
+
+    return run(connect())
+
+
+def job_threads() -> list[threading.Thread]:
+    return [thread for thread in threading.enumerate() if thread.name == "sententia-periodic-job"]
 ```
 
 `tests/api/search/test_models.py`:
 
-```python
 ```python
 from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 from sententia.api.search import SearchRequest, SearchResponse, SearchResultItem
 ```
-```
 
 `tests/api/search/test_search.py`:
 
-```python
 ```python
 from __future__ import annotations
 from sententia.api.search import SearchRequest, SearchResource
 from sententia.endpoints import RESTResource
 ```
-```
 
 `tests/api/files/test_models.py`:
 
 ```python
-```python
 from __future__ import annotations
 from sententia.api.files import FileResponse
-```
 ```
 
 `tests/api/files/test_files.py`:
 
-```python
 ```python
 from __future__ import annotations
 import pytest
@@ -3339,61 +3495,69 @@ from fastapi import HTTPException
 from sententia.api.files import FilesResource
 from sententia.endpoints import RESTResource
 from sententia.storage import Storage
-```
+
+
+@pytest.fixture
+def resource(knowledge_base, tmp_path) -> FilesResource:
+    return FilesResource(Storage(str(tmp_path), [".obsidian"]))
 ```
 
 `tests/mcp/search/test_models.py`:
 
 ```python
-```python
 from __future__ import annotations
 from sententia.mcp.search import SearchToolResult
-```
 ```
 
 `tests/mcp/search/test_search.py`:
 
 ```python
-```python
 from __future__ import annotations
 from sententia.endpoints import MCPTool, ToolHints
 from sententia.mcp.search import SearchTool, SearchToolResult
-```
 ```
 
 `tests/mcp/files/test_models.py`:
 
 ```python
-```python
 from __future__ import annotations
 from sententia.mcp.files import FilesToolResult
-```
 ```
 
 `tests/mcp/files/test_files.py`:
 
-```python
 ```python
 from __future__ import annotations
 import pytest
 from sententia.endpoints import MCPTool, ToolHints
 from sententia.mcp.files import FilesTool, FilesToolResult
 from sententia.storage import Storage
-```
+
+
+@pytest.fixture
+def tool(knowledge_base, tmp_path) -> FilesTool:
+    (tmp_path / "broken.md").write_bytes(b"\xff\xfe not text")
+    locked = tmp_path / "locked.md"
+    locked.write_text("# Locked", encoding="utf-8")
+    locked.chmod(0o000)
+    return FilesTool(Storage(str(tmp_path)))
+
+
+@pytest.fixture
+def unlock(tmp_path):
+    yield
+    (tmp_path / "locked.md").chmod(0o644)
 ```
 
 `tests/api/ask/test_models.py`:
 
 ```python
-```python
 from __future__ import annotations
 from sententia.api.ask import AskRequest, AskResponse
-```
 ```
 
 `tests/api/ask/test_ask.py`:
 
-```python
 ```python
 from __future__ import annotations
 import pytest
@@ -3412,20 +3576,16 @@ PROMPT_OF_ONE_CHUNK = (
     "Отвечай на языке вопроса."
 )
 ```
-```
 
 `tests/mcp/ask/test_models.py`:
 
 ```python
-```python
 from __future__ import annotations
 from sententia.mcp.ask import AskToolResult
-```
 ```
 
 `tests/mcp/ask/test_ask.py`:
 
-```python
 ```python
 from __future__ import annotations
 import pytest
@@ -3433,11 +3593,9 @@ from sententia.endpoints import MCPTool, ToolHints
 from sententia.llm.provider import LLMProviderError
 from sententia.mcp.ask import AskTool, AskToolResult
 ```
-```
 
 `tests/test_main.py`:
 
-```python
 ```python
 from __future__ import annotations
 import inspect
@@ -3481,12 +3639,55 @@ class RecordingContainer:
         failure = RecordingContainer.calls.get("run_failure")
         if failure is not None:
             raise failure
-```
+
+
+@pytest.fixture
+def service(tmp_path, monkeypatch):
+    """The required settings of the service in the environment and a known version; sets more variables on request."""
+    monkeypatch.setenv("SENTENTIA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("SENTENTIA_LLM_PROTOCOL", "openai")
+    monkeypatch.setenv("SENTENTIA_LLM_URL", "https://api.example.com")
+    monkeypatch.setenv("SENTENTIA_LLM_MODEL", "gpt-4")
+    monkeypatch.setattr("sententia.__main__.version", lambda _name: "1.2.3")
+
+    def set(**variables: str) -> None:
+        for name, value in variables.items():
+            monkeypatch.setenv("SENTENTIA_" + name.upper(), value)
+
+    return set
+
+
+@pytest.fixture
+def assembly(monkeypatch, restore_logging):
+    """Replaces the container by a recording stand-in and spies on the cells of the domain."""
+    calls: dict[str, object] = {}
+    RecordingContainer.calls = calls
+    spies = {
+        "storage": mock.Mock(wraps=Storage),
+        "index": mock.Mock(wraps=Index),
+        "openai": mock.Mock(wraps=OpenaiProvider),
+        "anthropic": mock.Mock(wraps=AnthropicProvider),
+        "rag": mock.Mock(wraps=RagPipeline),
+    }
+    monkeypatch.setattr("sententia.app.SententiaApp", RecordingContainer)
+    monkeypatch.setattr("sententia.storage.Storage", spies["storage"])
+    monkeypatch.setattr("sententia.index.Index", spies["index"])
+    monkeypatch.setattr("sententia.llm.OpenaiProvider", spies["openai"])
+    monkeypatch.setattr("sententia.llm.AnthropicProvider", spies["anthropic"])
+    monkeypatch.setattr("sententia.rag.RagPipeline", spies["rag"])
+    calls["spies"] = spies
+    yield calls
+    if spies["rag"].call_args is not None:
+        spies["rag"].call_args.args[1].close()
+
+
+def stderr_records(capsys) -> list[dict[str, object]]:
+    """The JSON lines the service wrote to the error stream."""
+    return [json.loads(line) for line in capsys.readouterr().err.splitlines() if line.startswith("{")]
 ```
 
 `tests/test_integration.py`:
 
-```python
 ```python
 """Integration: the standalone service in REST mode — from the environment to an HTTP answer."""
 from __future__ import annotations
@@ -3499,12 +3700,34 @@ from starlette.testclient import TestClient
 AUTH = "Auth\n\nAuthorization uses OAuth two."
 SETUP = "# Setup\n\nInstall the service with pip."
 HEALTH_KEYS = {"status", "last_save_error", "chunks", "stale", "checked_at"}
-```
+
+
+@pytest.fixture
+def rest_service(monkeypatch, service_env, recording_provider, restore_logging):
+    """Runs the entry point with the call to uvicorn intercepted; returns (application, run arguments)."""
+    captured: list[tuple[object, dict[str, object]]] = []
+    monkeypatch.setattr(
+        "sententia.app.app.uvicorn.run", lambda application, **kwargs: captured.append((application, kwargs))
+    )
+    monkeypatch.setattr("sententia.llm.OpenaiProvider", recording_provider)
+    monkeypatch.setattr("sententia.__main__.version", lambda _name: "1.2.3")
+    service_env()
+
+    def start(*argv: str) -> tuple[object, dict[str, object]]:
+        from sententia.__main__ import main  # noqa: PLC0415
+
+        main(list(argv))
+        return captured[-1]
+
+    return start
+
+
+def log_records(capsys) -> list[dict[str, object]]:
+    return [json.loads(line) for line in capsys.readouterr().err.splitlines() if line.startswith("{")]
 ```
 
 `tests/test_mcp_integration.py`:
 
-```python
 ```python
 """Integration: the standalone service in MCP mode — from the environment to what an MCP client receives."""
 from __future__ import annotations
@@ -3519,19 +3742,91 @@ from sententia.storage import Storage
 from starlette.testclient import TestClient
 from mcp import Client
 HINTS = {"readOnlyHint": True, "idempotentHint": True, "openWorldHint": False}
-```
+
+
+def run(coroutine: Any) -> Any:
+    return asyncio.run(coroutine)
+
+
+def log_lines(capsys) -> list[dict[str, object]]:
+    """The JSON lines the service wrote to the error stream."""
+    return [json.loads(line) for line in capsys.readouterr().err.splitlines() if line.startswith("{")]
+
+
+def listing(server: MCPServer) -> list[Any]:
+    async def read() -> list[Any]:
+        async with Client(server) as client:
+            return (await client.list_tools()).tools
+
+    return run(read())
+
+
+def calling(server: MCPServer, name: str, arguments: dict[str, Any]) -> Any:
+    async def call() -> Any:
+        async with Client(server) as client:
+            return await client.call_tool(name, arguments)
+
+    return run(call())
+
+
+def connecting(server: MCPServer) -> tuple[Any, Any]:
+    async def connect() -> tuple[Any, Any]:
+        async with Client(server, mode="legacy") as client:
+            return client.server_info, client.instructions
+
+    return run(connect())
+
+
+@pytest.fixture
+def mcp_service(monkeypatch, service_env, recording_provider, restore_logging):
+    """Runs the entry point in MCP mode with the start of the server intercepted; returns (server, run arguments)."""
+    captured: list[tuple[MCPServer, dict[str, Any]]] = []
+    monkeypatch.setattr(MCPServer, "run", lambda self, **kwargs: captured.append((self, kwargs)))
+    monkeypatch.setattr("sententia.llm.OpenaiProvider", recording_provider)
+    monkeypatch.setattr("sententia.__main__.version", lambda _name: "1.2.3")
+    service_env(MCP="true")
+
+    def start(*argv: str) -> tuple[MCPServer, dict[str, Any]]:
+        from sententia.__main__ import main  # noqa: PLC0415
+
+        main(list(argv))
+        return captured[-1]
+
+    return start
 ```
 
 `tests/test_main_integration.py`:
 
-```python
 ```python
 """Integration: the entry point — command line, env file and environment together."""
 from __future__ import annotations
 import json
 import pytest
 from mcp.server.mcpserver import MCPServer
-```
+
+
+@pytest.fixture
+def server_start(monkeypatch, restore_logging):
+    """Intercepts the start of the server; returns what the servers were given."""
+    calls: dict[str, object] = {}
+    monkeypatch.setattr("sententia.app.app.uvicorn.run", lambda _application, **kwargs: calls.update({"rest": kwargs}))
+    monkeypatch.setattr(MCPServer, "run", lambda self, **kwargs: calls.update({"mcp": kwargs, "server": self}))
+    monkeypatch.setattr("sententia.__main__.version", lambda _name: "1.2.3")
+    return calls
+
+
+def env_file(tmp_path, **variables: str) -> str:
+    """Writes an env file with the required settings and the given variables; returns its path."""
+    content = {
+        "SENTENTIA_DATA_DIR": str(tmp_path),
+        "SENTENTIA_LLM_PROTOCOL": "openai",
+        "SENTENTIA_LLM_URL": "https://api.example.com",
+        "SENTENTIA_LLM_MODEL": "gpt-4",
+        **variables,
+    }
+    path = tmp_path / "service.env"
+    path.write_text("".join(f"{name}={value}\n" for name, value in content.items()), encoding="utf-8")
+    return str(path)
 ```
 
 ---
@@ -6963,6 +7258,23 @@ assert provider.outcomes == ["never reached"]
 ```
 - **Sufficiency**: A failure that is not repeatable is raised unchanged — its text says what failed.
 
+#### `test_generate_raises_a_late_failure_that_is_not_repeatable_as_it_is`
+- **Setup**: `no_sleep`
+- **Input**: `Scripted([repeatable(), failure], max_attempts=3)`
+```python
+failure = LLMProviderError("the answer of the API has an unexpected format")
+provider = Scripted([repeatable(), failure], max_attempts=3)
+
+with pytest.raises(LLMProviderError) as info:
+    provider.generate("hello")
+
+assert info.value is failure
+assert provider.outcomes == []
+assert no_sleep == [0.5]
+```
+- **Sufficiency**: A failure that is not repeatable after a repeated one is raised as it is, not wrapped into `LLM unavailable` — the request ends with the reason of the second attempt (the edge case of the algorithm).
+- **Status**: added at the design review; verified by tracing, not executed on the prototype.
+
 #### `test_provider_rejects_values_that_break_the_rules` (4 cases)
 - **Setup**: the shared fixtures only
 - **Input**: one row of the parametrized table in the code block for each case
@@ -8082,6 +8394,21 @@ assert caplog.records[0].duration_ms == 0
 ```
 - **Sufficiency**: The duration is an integer of milliseconds — a request shorter than a millisecond gives 0, not a float.
 
+#### `test_format_renders_a_message_with_percent_arguments`
+- **Setup**: the shared fixtures only
+- **Input**: `JsonFormatter().format(record)` where the record was made with `%` arguments
+```python
+record = logging.getLogger("sententia.demo").makeRecord(
+    "sententia.demo", logging.INFO, __file__, 1, "index %s", ("loaded",), None
+)
+
+line = json.loads(JsonFormatter().format(record))
+
+assert line["message"] == "index loaded"
+```
+- **Sufficiency**: A message recorded with `%` arguments is formatted by `getMessage()` — the placeholders never reach the log (the edge case of the algorithm).
+- **Status**: added at the design review; verified by tracing, not executed on the prototype.
+
 ##### File: `tests/observability/test_logging_config.py`
 
 #### `test_apply_logging_config_repeated_call_replaces_previous`
@@ -9128,7 +9455,7 @@ The suite of today asserts the behaviour that this change replaces. It is replac
 | `tests/test_integration.py`, `tests/test_in_memory_integration.py` | Replaced by one `tests/test_integration.py` (the scenarios of the in-memory index are in `tests/index/test_indexer.py`) |
 | `tests/test_mcp_integration.py` | New |
 
-After the change the suite holds 37 test files with 335 test functions — 442 test cases with the parametrized ones.
+After the change the suite holds 37 test files with 337 test functions — 444 test cases with the parametrized ones.
 
 ### What has to exist before what
 
