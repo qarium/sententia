@@ -81,8 +81,10 @@ Get file content by relative path.
 }
 ```
 
-| Code | Description |
-|------|-------------|
-| 200 | File found |
-| 404 | File not found or path traversal |
-| 403 | Permission denied |
+| Code | Meaning |
+|------|---------|
+| 200 | The file was read; `text` is its content, `source` is its path in the knowledge base |
+| 404 | The file is not found — a missing file, a path outside the knowledge base, a file of an excluded directory, a file with another extension — or its bytes are not valid UTF-8; `detail` is the text of the storage error, e.g. `File not found: <path>` |
+| 403 | The file cannot be read; `detail` is `Access denied: <path>` |
+
+The detail of an error is the same text an MCP client receives for the same failure.

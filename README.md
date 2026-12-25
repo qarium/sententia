@@ -218,6 +218,8 @@ Response:
 { "text": "file contents...", "source": "docs/guide.md" }
 ```
 
+A file that is not found — missing, outside the knowledge base, in an excluded directory, with another extension or not valid UTF-8 — answers 404 with the text of the error; a file that cannot be read answers 403 (`Access denied: <path>`).
+
 ### MCP Tools
 
 Launch with `--mcp` flag to expose tools via Model Context Protocol.

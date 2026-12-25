@@ -1,10 +1,12 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from time import monotonic
+from typing import TYPE_CHECKING
 
 from fastapi import HTTPException
 
 from ...endpoints import RESTResource
+from ...observability import log_request
 from .models import FileResponse
 
 if TYPE_CHECKING:
@@ -12,40 +14,50 @@ if TYPE_CHECKING:
 
 
 class FilesResource(RESTResource):
-    """REST resource for reading markdown files by path."""
+    """REST resource of the files — GET /files/<path>."""
 
     url_rule = "/files/{path:path}"
 
-    def __init__(self, storage: Storage, **kwargs: Any) -> None:
-        """Initialize files resource.
+    def __init__(self, storage: Storage) -> None:
+        """Take the storage of the knowledge base.
 
         Args:
-            storage: Storage instance for file access.
-            **kwargs: Additional keyword arguments passed to RESTResource.
+            storage: Access to the files of the knowledge base.
         """
-        super().__init__(**kwargs)
-
         self._storage = storage
 
     def get(self, path: str) -> FileResponse:
-        """Read and return file content by relative path.
+        """Handle a request for one file.
+
+        A file that is not found answers 404 — a missing file, a path outside the root,
+        a file of an excluded directory, a file with another extension; a file that cannot
+        be decoded answers 404; a file that cannot be read answers 403. Every failure is
+        written to the record of the request before the status is returned, and the detail
+        of the error is the text of the error of the storage.
 
         Args:
-            path: Relative path to the markdown file.
+            path: Relative path of the file, as given in the URL.
 
         Returns:
-            File response with text content and source path.
+            The text of the file and its path.
 
         Raises:
-            HTTPException: 403 on access denied, 404 on file not found.
+            HTTPException: 404 for a file that is not found or not decodable,
+                403 for a file that cannot be read.
         """
+        started_at = monotonic()
+
         try:
             content = self._storage.read_file(path)
-        except PermissionError as exc:
-            raise HTTPException(status_code=403, detail=str(exc)) from exc
-        except ValueError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
-        except (FileNotFoundError, UnicodeDecodeError) as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except PermissionError as error:
+            log_request("files", {"path": path}, started_at, error="access_denied")
+            raise HTTPException(status_code=403, detail=str(error)) from error
+        except (FileNotFoundError, UnicodeDecodeError) as error:
+            log_request("files", {"path": path}, started_at, error="not_found")
+            raise HTTPException(status_code=404, detail=str(error)) from error
 
-        return FileResponse(text=content["text"], source=content["source"])
+        response = FileResponse(text=content["text"], source=content["source"])
+
+        log_request("files", {"path": path}, started_at, results=1, response=response)
+
+        return response
