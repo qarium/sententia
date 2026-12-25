@@ -119,6 +119,15 @@ the form of an error message are described in the [configuration guide](docs/con
 
 **Priority:** CLI arguments > ENV variables > env-file > defaults.
 
+### Directory Exclusions
+
+`SENTENTIA_EXCLUDE_DIR_SUFFIXES` (comma-separated) keeps service directories out of the
+knowledge base: a directory at any depth whose name ends with one of the suffixes is excluded
+with all of its content, while a file is never matched by a suffix (`wiki.next.md` is a
+regular file). The common list is `.git`, `.obsidian`, `.next`, `.prev`. The rules of
+membership and the errors of file access are described in the
+[storage guide](docs/storage.md).
+
 ### Logs
 
 The service writes structured logs: one JSON object per record on the error stream. Every record
