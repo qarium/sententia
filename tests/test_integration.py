@@ -1,355 +1,155 @@
-"""Integration tests: cross-cell scenarios covering the full pipeline."""
+"""Integration: the standalone service in REST mode — from the environment to an HTTP answer."""
 
 from __future__ import annotations
 
-from pathlib import Path
-from unittest.mock import MagicMock, patch
+import json
 
-import numpy as np
 import pytest
-from fastapi import HTTPException
-from sententia.api import AskResource, FilesResource, SearchResource
-from sententia.api.files import FileResponse
-from sententia.api.search import SearchRequest, SearchResponse
-from sententia.app import SententiaApp
-from sententia.endpoints import RESTResource
-from sententia.rag import ask
-from sententia.storage import Storage
+from sententia.config import SententiaConfig
+from sententia.llm.provider import LLMProviderError
+from sententia.rag import DEFAULT_NO_ANSWER, DEFAULT_PROMPT_TEMPLATE
+from starlette.testclient import TestClient
 
-
-def _make_mock_embedder() -> MagicMock:
-    """Create a mock embedder whose encode() returns deterministic normalized vectors."""
-    embedder = MagicMock()
-
-    def encode(texts: list[str], **_kwargs: object) -> np.ndarray:
-        n = len(texts)
-        rng = np.random.RandomState(42)
-        vectors = rng.randn(n, 768).astype(np.float32)
-        norms = np.linalg.norm(vectors, axis=1, keepdims=True)
-        norms[norms == 0] = 1.0
-        vectors = vectors / norms
-        return vectors
-
-    embedder.encode = MagicMock(side_effect=encode)
-    return embedder
+AUTH = "Auth\n\nAuthorization uses OAuth two."
+SETUP = "# Setup\n\nInstall the service with pip."
+HEALTH_KEYS = {"status", "last_save_error", "chunks", "stale", "checked_at"}
 
 
 @pytest.fixture
-def data_dir(tmp_path: Path) -> str:
-    """Create sample markdown files for integration tests."""
-    (tmp_path / "python.md").write_text(
-        "# Python\n\nPython — это язык программирования.\nОн поддерживает классы и функции.\n",
-        encoding="utf-8",
+def rest_service(monkeypatch, service_env, recording_provider, restore_logging):
+    """Runs the entry point with the call to uvicorn intercepted; returns (application, run arguments)."""
+    captured: list[tuple[object, dict[str, object]]] = []
+    monkeypatch.setattr(
+        "sententia.app.app.uvicorn.run", lambda application, **kwargs: captured.append((application, kwargs))
     )
-    (tmp_path / "rust.md").write_text(
-        "# Rust\n\nRust — системный язык программирования.\nБезопасность памяти — его ключевая особенность.\n",
-        encoding="utf-8",
-    )
-    return str(tmp_path)
+    monkeypatch.setattr("sententia.llm.OpenaiProvider", recording_provider)
+    monkeypatch.setattr("sententia.__main__.version", lambda _name: "1.2.3")
+    service_env()
 
-
-@pytest.fixture
-def mock_embedder() -> MagicMock:
-    return _make_mock_embedder()
-
-
-class TestStorageToFilesResource:
-    """Storage → FilesResource: real filesystem integration."""
-
-    def test_integration_storage_to_files_resource(self, tmp_path: Path) -> None:
-        """Real Storage + FilesResource → get('test.md') → FileResponse with correct data."""
-        (tmp_path / "test.md").write_text("# Hello\n\nContent here.", encoding="utf-8")
-        storage = Storage(str(tmp_path))
-        resource = FilesResource(storage)
-
-        response = resource.get(path="test.md")
-        assert isinstance(response, FileResponse)
-        assert response.text == "# Hello\n\nContent here."
-        assert response.source == "test.md"
-
-    def test_files_read_from_subdirectory(self, tmp_path: Path) -> None:
-        """Storage with nested directory → FilesResource returns correct source path."""
-        sub = tmp_path / "docs"
-        sub.mkdir()
-        (sub / "guide.md").write_text("Guide content", encoding="utf-8")
-        storage = Storage(str(tmp_path))
-        resource = FilesResource(storage)
-
-        response = resource.get(path="docs/guide.md")
-        assert isinstance(response, FileResponse)
-        assert response.text == "Guide content"
-        assert response.source == "docs/guide.md"
-
-    def test_files_path_traversal_blocked(self, tmp_path: Path) -> None:
-        """Storage + FilesResource → path traversal → HTTPException 404."""
-        storage = Storage(str(tmp_path))
-        resource = FilesResource(storage)
-
-        with pytest.raises(HTTPException) as exc_info:
-            resource.get(path="../../etc/passwd")
-        assert exc_info.value.status_code == 404
-
-    def test_files_not_found(self, tmp_path: Path) -> None:
-        """Storage + FilesResource → missing file → HTTPException 404."""
-        storage = Storage(str(tmp_path))
-        resource = FilesResource(storage)
-
-        with pytest.raises(HTTPException, match="File not found"):
-            resource.get(path="missing.md")
-
-
-class TestIndexToSearchResource:
-    """Index → SearchResource: real Index + mock embedder → verify response format."""
-
-    @patch("sententia.index.indexer.SentenceTransformer")
-    def test_integration_index_to_search_resource(
-        self, mock_st_cls: MagicMock, data_dir: str, tmp_path: Path, mock_embedder: MagicMock
-    ) -> None:
-        """Real Index(Storage(data_dir), index_path) + SearchResource → post(SearchRequest) → SearchResponse."""
-        from sententia.index import Index  # noqa: PLC0415
-
-        mock_st_cls.return_value = mock_embedder
-        index_path = str(tmp_path / "search-pipeline.index")
-
-        idx = Index(Storage(data_dir), index_path)
-        resource = SearchResource(idx)
-
-        request = SearchRequest(query="Python", top=3)
-        response = resource.post(request)
-
-        assert isinstance(response, SearchResponse)
-        for item in response.results:
-            assert hasattr(item, "text")
-            assert hasattr(item, "source")
-            assert hasattr(item, "score")
-            assert isinstance(item.score, float)
-            assert isinstance(item.text, str)
-            assert isinstance(item.source, str)
-
-    @patch("sententia.index.indexer.SentenceTransformer")
-    def test_search_resource_passes_query_and_top(
-        self, mock_st_cls: MagicMock, data_dir: str, tmp_path: Path, mock_embedder: MagicMock
-    ) -> None:
-        from sententia.index import Index  # noqa: PLC0415
-
-        mock_st_cls.return_value = mock_embedder
-        index_path = str(tmp_path / "search-args.index")
-
-        idx = Index(Storage(data_dir), index_path)
-        resource = SearchResource(idx)
-
-        request = SearchRequest(query="Rust", top=2)
-        response = resource.post(request)
-
-        assert isinstance(response, SearchResponse)
-        assert len(response.results) <= 2
-
-
-class TestRagPipeline:
-    """Mock Index + mock LLMProvider + ask() → verify response and prompt content."""
-
-    def test_integration_rag_pipeline(self) -> None:
-        """mock Index + mock LLMProvider + ask() → answer with sources, prompt contains 'Недостаточно данных'."""
-        mock_index = MagicMock()
-        mock_index.search.return_value = [
-            {"text": "Python — язык программирования", "source": "python.md", "score": 0.9},
-        ]
-        mock_llm = MagicMock()
-
-        captured_prompt: str | None = None
-
-        def capture_generate(prompt: str) -> str:
-            nonlocal captured_prompt
-            captured_prompt = prompt
-            return "Python — это язык программирования."
-
-        mock_llm.generate.side_effect = capture_generate
-
-        result = ask("Что такое Python?", mock_index, mock_llm, top=3)
-        assert result["answer"] == "Python — это язык программирования."
-        assert result["sources"] == ["python.md"]
-        assert captured_prompt is not None
-        assert "Недостаточно данных" in captured_prompt
-
-    def test_ask_pipeline_unique_sources(self) -> None:
-        """ask() deduplicates sources from search results."""
-        mock_index = MagicMock()
-        mock_index.search.return_value = [
-            {"text": "chunk1", "source": "python.md", "score": 0.9},
-            {"text": "chunk2", "source": "python.md", "score": 0.8},
-            {"text": "chunk3", "source": "rust.md", "score": 0.7},
-        ]
-        mock_llm = MagicMock()
-        mock_llm.generate.return_value = "Ответ"
-
-        result = ask("query", mock_index, mock_llm, top=3)
-        assert result["sources"] == ["python.md", "rust.md"]
-
-    def test_ask_empty_search_results(self) -> None:
-        """Empty index search → sources == [], LLM returns 'Недостаточно данных'."""
-        mock_index = MagicMock()
-        mock_index.search.return_value = []
-        mock_llm = MagicMock()
-        mock_llm.generate.return_value = "Недостаточно данных для ответа на данный вопрос"
-
-        result = ask("something", mock_index, mock_llm, top=3)
-        assert result["sources"] == []
-        assert result["answer"] == "Недостаточно данных для ответа на данный вопрос"
-
-
-class TestFullAssembly:
-    """Monkeypatch all components → main() → SententiaApp created, resources registered."""
-
-    def test_integration_full_assembly(self, tmp_path: Path) -> None:
-        """main() with all components monkeypatched → SententiaApp created, 3 routes registered."""
+    def start(*argv: str) -> tuple[object, dict[str, object]]:
         from sententia.__main__ import main  # noqa: PLC0415
-        from sententia.storage import Storage as StorageClass  # noqa: PLC0415
 
-        data_dir = tmp_path / "data"
-        data_dir.mkdir()
-        (data_dir / "test.md").write_text("# Test\n\nHello.", encoding="utf-8")
+        main(list(argv))
+        return captured[-1]
 
-        created_components: dict[str, object] = {}
-
-        real_storage = StorageClass(str(data_dir))
-
-        def mock_storage_init(directory_path: str) -> StorageClass:
-            created_components["storage_dir"] = directory_path
-            return real_storage
-
-        with (
-            patch("sententia.index.indexer.SentenceTransformer") as mock_st_cls,
-            patch("sententia.storage.Storage", side_effect=mock_storage_init),
-            patch("sententia.llm.OpenaiProvider") as mock_openai_cls,
-            patch("sententia.app.app.uvicorn.run") as mock_run,
-        ):
-            mock_st_cls.return_value.encode.side_effect = lambda texts, *_a, **_kw: np.random.rand(
-                len(texts) if isinstance(texts, list) else 1, 768
-            ).astype(np.float32)
-            main(
-                [
-                    str(data_dir),
-                    "--llm-protocol",
-                    "ollama",
-                    "--llm-url",
-                    "http://localhost:11434",
-                    "--llm-model",
-                    "llama3",
-                ]
-            )
-
-        assert created_components["storage_dir"] == str(data_dir)
-        mock_openai_cls.assert_called_once_with("http://localhost:11434", "llama3", None)
-        mock_run.assert_called_once()
-
-        # Verify uvicorn.run was called with a FastAPI app that has all 3 routes
-        call_args = mock_run.call_args
-        app = call_args[0][0]
-        routes = [r.path for r in app.routes]
-        assert "/search" in routes
-        assert "/ask" in routes
-        assert "/files/{path:path}" in routes
+    return start
 
 
-class TestSententiaAppRegistration:
-    """SententiaApp: create + register all 3 resources → verify routes exist."""
+def log_records(capsys) -> list[dict[str, object]]:
+    return [json.loads(line) for line in capsys.readouterr().err.splitlines() if line.startswith("{")]
 
-    @patch("sententia.index.indexer.SentenceTransformer")
-    def test_app_registers_all_resources(
-        self, mock_st_cls: MagicMock, data_dir: str, tmp_path: Path, mock_embedder: MagicMock
+
+class TestRestService:
+    """Tests of the module under test."""
+
+    def test_rest_service_answers_search_ask_files_and_health(self, rest_service, knowledge_base) -> None:
+        application, _ = rest_service()
+
+        with TestClient(application) as client:
+            search = client.post("/search", json={"query": "authorization", "top": 1})
+            ask = client.post("/ask", json={"query": "authorization", "top": 1})
+            files = client.get("/files/docs/setup.md")
+            health = client.get("/health")
+
+        assert search.status_code == 200
+        assert [(item["text"], item["source"]) for item in search.json()["results"]] == [(AUTH, "auth.md")]
+        assert search.json()["results"][0]["score"] == pytest.approx(0.75, abs=0.01)
+        assert (ask.status_code, ask.json()) == (200, {"answer": "the answer", "sources": ["auth.md"]})
+        assert files.json() == {"text": SETUP, "source": "docs/setup.md"}
+        assert health.status_code == 200
+        assert set(health.json()) == HEALTH_KEYS
+        assert (health.json()["status"], health.json()["chunks"], health.json()["stale"]) == ("ok", 2, False)
+
+    def test_rest_service_passes_host_and_port_without_uvicorn_logging(
+        self, rest_service, service_env, knowledge_base
     ) -> None:
-        from sententia.index import Index  # noqa: PLC0415
+        service_env(HOST="127.0.0.1", PORT="9000")
 
-        mock_st_cls.return_value = mock_embedder
-        index_path = str(tmp_path / "app.index")
+        _, run_arguments = rest_service()
 
-        storage = Storage(data_dir)
-        idx = Index(storage, index_path)
-        mock_llm = MagicMock()
+        assert run_arguments == {"host": "127.0.0.1", "port": 9000, "log_config": None, "access_log": False}
 
-        search_res = SearchResource(idx)
-        ask_res = AskResource(idx, mock_llm)
-        files_res = FilesResource(storage)
+    def test_rest_service_logs_every_request_once(self, rest_service, knowledge_base, capsys) -> None:
+        application, _ = rest_service()
+        start_records = log_records(capsys)
 
-        app = SententiaApp()
-        app.add_rest_resource(search_res)
-        app.add_rest_resource(ask_res)
-        app.add_rest_resource(files_res)
+        with TestClient(application) as client:
+            client.post("/search", json={"query": "authorization", "top": 1})
+            client.post("/ask", json={"query": "authorization", "top": 1})
+            client.get("/files/docs/setup.md")
+            client.get("/files/missing.md")
 
-        routes = [r.path for r in app._app.routes]
-        assert "/search" in routes
-        assert "/ask" in routes
-        assert "/files/{path:path}" in routes
-
-    @patch("sententia.index.indexer.SentenceTransformer")
-    def test_app_resources_are_restresource_subclasses(
-        self, mock_st_cls: MagicMock, data_dir: str, tmp_path: Path, mock_embedder: MagicMock
-    ) -> None:
-        from sententia.index import Index  # noqa: PLC0415
-
-        mock_st_cls.return_value = mock_embedder
-        index_path = str(tmp_path / "app-subclass.index")
-
-        storage = Storage(data_dir)
-        idx = Index(storage, index_path)
-        mock_llm = MagicMock()
-
-        resources: list[RESTResource] = [
-            SearchResource(idx),
-            AskResource(idx, mock_llm),
-            FilesResource(storage),
+        records = log_records(capsys)
+        requests = [record for record in records if record["message"] in ("request completed", "request failed")]
+        assert [(record["message"], record["operation"], record["results"]) for record in requests] == [
+            ("request completed", "search", 1),
+            ("request completed", "ask", 1),
+            ("request completed", "files", 1),
+            ("request failed", "files", 0),
         ]
+        assert requests[-1]["error"] == "not_found"
+        assert all(
+            record["level"] == "INFO" and "duration_ms" in record and "query" not in record for record in requests
+        )
+        assert not [record for record in records if record["level"] == "DEBUG"]
+        started = [record for record in start_records if record["message"] in ("service starting", "server started")]
+        assert [record["mode"] for record in started] == ["rest", "rest"]
 
-        for res in resources:
-            assert isinstance(res, RESTResource)
-            assert isinstance(res.url_rule, str)
+    def test_configuration_and_rag_keep_the_same_defaults(self, tmp_path, monkeypatch) -> None:
+        monkeypatch.setenv("SENTENTIA_DATA_DIR", str(tmp_path))
+        monkeypatch.setenv("SENTENTIA_LLM_PROTOCOL", "openai")
+        monkeypatch.setenv("SENTENTIA_LLM_URL", "https://api.example.com")
+        monkeypatch.setenv("SENTENTIA_LLM_MODEL", "gpt-4")
 
+        config = SententiaConfig()
 
-class TestSaveLoadPersistence:
-    """Index: build → save → load → search yields same results."""
+        assert config.rag_prompt == DEFAULT_PROMPT_TEMPLATE
+        assert config.rag_no_answer == DEFAULT_NO_ANSWER
+        assert (config.embedder_model, config.chunk_size, config.chunk_overlap) == (
+            "intfloat/multilingual-e5-base",
+            600,
+            60,
+        )
 
-    @patch("sententia.index.indexer.SentenceTransformer")
-    def test_save_load_search_consistency(
-        self, mock_st_cls: MagicMock, data_dir: str, tmp_path: Path, mock_embedder: MagicMock
-    ) -> None:
+    def test_index_and_storage_agree_on_the_knowledge_base(self, knowledge_base, write, tmp_path) -> None:
         from sententia.index import Index  # noqa: PLC0415
+        from sententia.storage import Storage  # noqa: PLC0415
 
-        mock_st_cls.return_value = mock_embedder
-        index_path = str(tmp_path / "persist.index")
+        write("site/.next/cache.md", "# Cache")
+        index = Index(Storage(str(tmp_path), [".next"]))
 
-        # First instance: build, search, save
-        idx1 = Index(Storage(data_dir), index_path)
-        results1 = idx1.search("Python", top=5)
-        assert len(results1) > 0
+        assert [chunk["source"] for chunk in index.chunks] == ["auth.md", "docs/setup.md"]
+        assert index.is_stale() is False
+        (tmp_path / "site" / ".next" / "cache.md").write_text("# Changed", encoding="utf-8")
 
-        # Second instance: load from disk
-        idx2 = Index(Storage(data_dir), index_path)
-        assert len(idx2.chunks) == len(idx1.chunks)
+        assert index.is_stale() is False  # a change inside an excluded directory never makes the index stale
 
-        results2 = idx2.search("Python", top=5)
-        assert len(results2) == len(results1)
-
-        # Verify chunk texts match
-        for r1, r2 in zip(results1, results2, strict=True):
-            assert r1["text"] == r2["text"]
-            assert r1["source"] == r2["source"]
-
-    @patch("sententia.index.indexer.SentenceTransformer")
-    def test_load_corrupted_index_falls_back_to_rebuild(
-        self, mock_st_cls: MagicMock, data_dir: str, tmp_path: Path, mock_embedder: MagicMock
+    def test_rest_service_answers_502_when_llm_is_unavailable(
+        self, rest_service, recording_provider, monkeypatch, knowledge_base
     ) -> None:
-        from sententia.index import Index  # noqa: PLC0415
+        class Down(recording_provider):
+            def __init__(self, *args, **kwargs) -> None:
+                super().__init__(*args, **kwargs)
+                self.failure = LLMProviderError("LLM unavailable")
 
-        mock_st_cls.return_value = mock_embedder
-        index_path = str(tmp_path / "corrupt.index")
+        monkeypatch.setattr("sententia.llm.OpenaiProvider", Down)
+        application, _ = rest_service()
 
-        # Build a valid index
-        idx1 = Index(Storage(data_dir), index_path)
-        original_chunks = len(idx1.chunks)
+        with TestClient(application) as client:
+            ask = client.post("/ask", json={"query": "authorization"})
 
-        # Corrupt the index file
-        Path(index_path).write_bytes(b"garbage data that is not a valid faiss index")
+        assert (ask.status_code, ask.json()) == (502, {"detail": "LLM unavailable"})
 
-        # Reload — should fall back to rebuild
-        idx2 = Index(Storage(data_dir), index_path)
-        assert len(idx2.chunks) == original_chunks
+    def test_rest_service_leaves_excluded_directories_out(
+        self, rest_service, service_env, knowledge_base, write
+    ) -> None:
+        write("notes/.obsidian/workspace.md", "# Workspace")
+        service_env(EXCLUDE_DIR_SUFFIXES=".obsidian, .next")
+        application, _ = rest_service()
+
+        with TestClient(application) as client:
+            files = client.get("/files/notes/.obsidian/workspace.md")
+            search = client.post("/search", json={"query": "workspace"})
+
+        assert (files.status_code, files.json()) == (404, {"detail": "File not found: notes/.obsidian/workspace.md"})
+        assert [item["source"] for item in search.json()["results"]] == ["auth.md", "docs/setup.md"]

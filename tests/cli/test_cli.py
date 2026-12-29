@@ -1,87 +1,56 @@
 from __future__ import annotations
 
 import inspect
-from unittest.mock import patch
+from unittest import mock
 
 import pytest
 from sententia.cli import ParseCliResult, parse_cli_args
 
 
 class TestCliContract:
-    """Contract tests for sententia.cli module."""
+    """Tests of the module under test."""
 
-    def test_parse_cli_result_importable(self):
-        """ParseCliResult must be importable from sententia.cli."""
-        assert ParseCliResult is not None
-
-    def test_parse_cli_args_importable(self):
-        """parse_cli_args must be importable from sententia.cli."""
+    def test_parse_cli_args_importable_from_facade(self) -> None:
         assert callable(parse_cli_args)
+        assert set(inspect.signature(parse_cli_args).parameters) == {"argv"}
 
-    def test_parse_cli_args_signature(self):
-        """parse_cli_args must accept argv: list[str] | None = None."""
-        sig = inspect.signature(parse_cli_args)
-        params = sig.parameters
-        assert "argv" in params
-        assert params["argv"].default is None
+    def test_parse_cli_result_has_ten_optional_values(self) -> None:
+        fields = ParseCliResult.model_fields
 
-    def test_parse_cli_result_has_10_properties(self):
-        """ParseCliResult must have 10 properties with correct types."""
-        annotations = ParseCliResult.model_fields
-        expected = {
-            "data_dir": "str",
-            "env_file": "str",
-            "index_path": "str",
-            "llm_protocol": "str",
-            "llm_url": "str",
-            "llm_model": "str",
-            "llm_token": "str",
-            "mcp": "bool",
-            "host": "str",
-            "port": "int",
+        assert set(fields) == {
+            "data_dir",
+            "env_file",
+            "index_path",
+            "llm_protocol",
+            "llm_url",
+            "llm_model",
+            "llm_token",
+            "mcp",
+            "host",
+            "port",
         }
-        assert set(annotations.keys()) == set(expected.keys()), (
-            f"Properties mismatch: {set(annotations.keys())} vs {set(expected.keys())}"
-        )
+        assert all(field.default is None for field in fields.values())
 
 
-class TestParseCliArgsPositive:
-    """Positive logic tests for parse_cli_args."""
+class TestCli:
+    """Tests of the module under test."""
 
-    def test_parse_cli_args_minimal_required_args(self):
-        """Minimal required args produce correct defaults for optional fields."""
-        result = parse_cli_args(
-            [
-                "data_dir",
-                "--llm-protocol",
-                "openai",
-                "--llm-url",
-                "http://localhost:11434",
-                "--llm-model",
-                "gpt-4",
-            ]
-        )
+    def test_parse_cli_args_without_arguments_gives_none(self) -> None:
+        result = parse_cli_args([])
 
-        assert result.data_dir == "data_dir"
-        assert result.env_file is None
-        assert result.index_path is None
-        assert result.llm_protocol == "openai"
-        assert result.llm_url == "http://localhost:11434"
-        assert result.llm_model == "gpt-4"
-        assert result.llm_token is None
+        assert result == ParseCliResult()
+        assert result.data_dir is None
         assert result.mcp is None
-        assert result.host is None
         assert result.port is None
 
-    def test_parse_cli_args_all_options(self):
-        """All options including env-file, mcp, port produce correct values."""
+    def test_parse_cli_args_reads_every_argument(self) -> None:
         result = parse_cli_args(
             [
                 "/docs",
                 "--env-file",
-                ".env.prod",
+                "/etc/sententia.env",
                 "--index-path",
-                "/tmp/index.faiss",
+                "/data/index.bin",
                 "--llm-protocol",
                 "anthropic",
                 "--llm-url",
@@ -98,117 +67,48 @@ class TestParseCliArgsPositive:
             ]
         )
 
-        assert result.data_dir == "/docs"
-        assert result.env_file == ".env.prod"
-        assert result.index_path == "/tmp/index.faiss"
-        assert result.llm_protocol == "anthropic"
-        assert result.llm_url == "https://api.anthropic.com"
-        assert result.llm_model == "claude-3"
-        assert result.llm_token == "sk-test"
-        assert result.mcp is True
-        assert result.host == "127.0.0.1"
-        assert result.port == 9000
-
-    def test_parse_cli_args_returns_parse_cli_result_type(self):
-        """parse_cli_args returns a ParseCliResult instance."""
-        result = parse_cli_args(
-            [
-                "data",
-                "--llm-protocol",
-                "ollama",
-                "--llm-url",
-                "http://localhost:11434",
-                "--llm-model",
-                "llama3",
-            ]
+        assert result == ParseCliResult(
+            data_dir="/docs",
+            env_file="/etc/sententia.env",
+            index_path="/data/index.bin",
+            llm_protocol="anthropic",
+            llm_url="https://api.anthropic.com",
+            llm_model="claude-3",
+            llm_token="sk-test",
+            mcp=True,
+            host="127.0.0.1",
+            port=9000,
         )
 
-        assert isinstance(result, ParseCliResult)
+    def test_parse_cli_args_reads_sys_argv_by_default(self) -> None:
+        with mock.patch("sys.argv", ["sententia", "--mcp"]):
+            result = parse_cli_args()
 
+        assert result.mcp is True
 
-class TestParseCliArgsNegative:
-    """Negative logic tests for parse_cli_args."""
+    @pytest.mark.parametrize(
+        "argv",
+        [
+            ["--nope"],
+            ["--llm-protocol", "invalid"],
+            ["--port", "abc"],
+            ["--port"],
+        ],
+    )
+    def test_parse_cli_args_mistake_ends_with_code_two(self, capsys, argv) -> None:
+        with pytest.raises(SystemExit) as info:
+            parse_cli_args(argv)
 
-    def test_parse_cli_args_missing_data_dir(self):
-        """Missing positional data_dir causes SystemExit."""
-        with pytest.raises(SystemExit):
-            parse_cli_args(
-                [
-                    "--llm-protocol",
-                    "openai",
-                    "--llm-url",
-                    "http://localhost:11434",
-                    "--llm-model",
-                    "gpt-4",
-                ]
-            )
+        assert info.value.code == 2
+        assert capsys.readouterr().err.startswith("usage: sententia")
 
-    def test_parse_cli_args_missing_required_protocol(self):
-        """Missing --llm-protocol causes SystemExit."""
-        with pytest.raises(SystemExit):
-            parse_cli_args(
-                [
-                    "data",
-                    "--llm-url",
-                    "http://localhost:11434",
-                    "--llm-model",
-                    "gpt-4",
-                ]
-            )
+    def test_parse_cli_args_flag_given_twice(self) -> None:
+        assert parse_cli_args(["--mcp", "--mcp"]).mcp is True
 
-    def test_parse_cli_args_invalid_protocol(self):
-        """Invalid --llm-protocol value causes SystemExit."""
-        with pytest.raises(SystemExit):
-            parse_cli_args(
-                [
-                    "data",
-                    "--llm-protocol",
-                    "invalid",
-                    "--llm-url",
-                    "http://localhost:11434",
-                    "--llm-model",
-                    "gpt-4",
-                ]
-            )
+    def test_parse_cli_args_directory_named_like_an_option(self) -> None:
+        result = parse_cli_args(["--", "--weird-dir"])
 
+        assert result.data_dir == "--weird-dir"
 
-class TestParseCliArgsEdge:
-    """Edge case logic tests for parse_cli_args."""
-
-    def test_parse_cli_args_none_argv(self):
-        """parse_cli_args(None) uses sys.argv[1:]."""
-        with patch(
-            "sys.argv",
-            ["sententia", "data", "--llm-protocol", "ollama", "--llm-url", "http://api", "--llm-model", "llama3"],
-        ):
-            result = parse_cli_args(None)
-
-        assert isinstance(result, ParseCliResult)
-        assert result.data_dir == "data"
-        assert result.llm_protocol == "ollama"
-
-    def test_parse_cli_args_missing_required_url(self):
-        """Missing --llm-url causes SystemExit."""
-        with pytest.raises(SystemExit):
-            parse_cli_args(
-                [
-                    "data",
-                    "--llm-protocol",
-                    "openai",
-                    "--llm-model",
-                    "gpt-4",
-                ]
-            )
-
-    def test_parse_cli_args_missing_required_model(self):
-        """Missing --llm-model causes SystemExit."""
-        with pytest.raises(SystemExit):
-            parse_cli_args(
-                [
-                    "data",
-                    "--llm-protocol",
-                    "openai",
-                    "--llm-url",
-                    "http://api",
-                ]
-            )
+    def test_parse_cli_args_port_out_of_range_is_accepted_by_parser(self) -> None:
+        assert parse_cli_args(["--port", "70000"]).port == 70000

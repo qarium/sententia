@@ -3,87 +3,100 @@ Imports:
       - RESTResource
     From: sententia/endpoints
   - Types:
-      - Index
-    From: sententia/index
-  - Types:
-      - OpenaiProvider
-      - AnthropicProvider
+      - RagPipeline
     Usages:
-      - llm_generating
-    From: sententia/llm
-  - Usages:
       - asking
     From: sententia/rag
+  - Types:
+      - LLMProviderError
+    From: sententia/llm/provider
+  - Types:
+      - log_request
+    Usages:
+      - request_records
+    From: sententia/observability
 
 Usages:
   conventions: .goga/usages/conventions.md
   pydantic: .goga/usages/cooks/pydantic.md
   hexagonal: .goga/usages/cooks/hexagonal.md
+  fastapi: .goga/usages/cooks/fastapi.md
 
 Annotations: |
-  The POST /ask adapter is responsible for generating answers via RAG.
+  Use `conventions` for code writing rules and testing.
 
-  Apply `conventions` for coding and testing standards.
-  Apply `pydantic` to define request and response data models.
-  Apply `hexagonal` to clarify the adapter role within the architecture.
-  Apply `asking` to execute the RAG pipeline.
-  Apply `llm_generating` for LLM provider integration patterns.
+  This cell is the REST adapter of the question answering: it translates POST /ask into a question to the RAG pipeline and the answer into the response of the protocol.
+  The cell holds no business logic — it routes, converts data, writes the record of the request and translates the failures the protocol has a status for.
+  Apply `pydantic` for the request and response models and for the conversion of the data.
+  Apply `hexagonal` for the role of an adapter at the boundary of the protocol.
+  Apply `fastapi` for the HTTP error of a request that cannot be served.
+  Apply `asking` for the question to the RAG pipeline.
+  Apply `request_records` for the record of a request.
 
 ---
 
 "AskRequest()":
   location: models.py
   annotations: |
-    Request model for the POST /ask endpoint.
-    Implement using `pydantic`.
+    Request model of POST /ask.
+
+    Apply `pydantic` for the model.
   properties:
-    query -> str: |
-      The user's question text. Defaults to an empty string.
-    top -> int | None: |
-      Number of context chunks. Falls back to AskResource default when omitted.
-      Defaults to None.
+    "query -> str": |
+      The question of the user.
+    "top -> int | None": |
+      Number of context chunks. None — the number the pipeline is configured with.
 
 "AskResponse()":
   location: models.py
   annotations: |
-    Response model for the POST /ask endpoint.
-    Implement using `pydantic`.
-  properties:
-    answer -> str: |
-      Generated answer. Defaults to an empty string.
-    sources -> list: |
-      List of source files. Defaults to an empty list.
+    Response model of POST /ask.
 
-"RESTResource::AskResource(index: Index, llm_provider: OpenaiProvider | AnthropicProvider, top: int = 10)":
+    Apply `pydantic` for the model.
+  properties:
+    "answer -> str": |
+      Text of the answer, or the no-data text when the knowledge base has no data.
+    "sources -> list[str]": |
+      Paths of the files the answer is based on; empty when there is no data.
+
+"RESTResource::AskResource(rag: RagPipeline)":
   location: ask.py
   annotations: |
-    REST resource for the POST /ask endpoint. Generates RAG-based answers.
+    REST resource of the question answering — POST /ask.
 
-    `index`: an `Index` instance.
-    `llm_provider`: a configured LLM provider (`OpenaiProvider` or `AnthropicProvider`).
-    `top`: number of context chunks. Defaults to 10.
+    `rag`: the RAG pipeline that answers.
 
-    Apply `asking` to execute the RAG pipeline.
-    Apply `pydantic` for data conversion.
-    Apply `hexagonal` to understand the adapter architectural role.
+    Apply `hexagonal` for the role of the resource.
+    Apply `asking` for the call of the pipeline.
   properties:
-    url_rule -> str: |
+    "url_rule -> str": |
       "/ask"
   methods:
     "post(request: AskRequest) -> response:AskResponse": |
-      Handle POST /ask requests.
+      Handle a question.
 
-      `request`: pydantic request model with query and top fields.
-      `response`: pydantic response model with answer and sources fields.
+      `request`: the question and, when set, the number of context chunks.
+      `response`: the answer and its sources.
 
-      Pass request.top to the RAG pipeline when not None; otherwise fall back to the constructor default.
+      Algorithm:
+      1. Note the start of the request
+      2. Ask the RAG pipeline — with the number of context chunks of the request when it is set
+      3. Convert the answer into the response model
+      4. Write the record of the request with `log_request`
 
-      Apply `asking` to execute the RAG pipeline.
-      Apply `pydantic` for data conversion.
+      Requirements:
+      - A question with no data is a regular answer — the no-data text and no source
+      - An unavailable LLM — `LLMProviderError` — answers 502; the failure is written to the record of the request before the status is returned
+      - The record carries the number of context chunks asked for and the number of sources
+
+      Apply `asking` for the call of the pipeline.
+      Apply `fastapi` for the status of a failure.
+      Apply `pydantic` for the conversion.
+      Apply `request_records` for the record.
 
 ---
 
 Author: Goga
 CreatedAt: 16/05/26
 Description: |
-  API question adapter — POST /ask.
+  REST adapter of the question answering.

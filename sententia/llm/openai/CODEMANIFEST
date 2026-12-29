@@ -1,43 +1,75 @@
 Imports:
   - Types:
       - Provider
+      - LLMProviderError
+      - retry_after_seconds
+    Usages:
+      - implementing
     From: sententia/llm/provider
 
 Usages:
   conventions: .goga/usages/conventions.md
   openai_api: .goga/usages/cooks/openai_api.md
   ollama_api: .goga/usages/cooks/ollama_api.md
+  httpx: .goga/usages/cooks/httpx.md
+  logging: .goga/usages/cooks/logging.md
 
 Annotations: |
-  The OpenaiProvider entity acts as an LLM provider for OpenAI.
-  
-  Apply `conventions` for coding and testing standards.
-  Apply `openai_api` practice when calling the OpenAI API.
-  Apply `ollama_api` practice when calling Ollama (same implementation path, no authentication header).
+  Use `conventions` for code writing rules and testing.
+
+  This cell is the LLM provider for OpenAI and for Ollama — one API, with and without authentication.
+  The behaviour every provider shares belongs to `Provider`; this cell adds one attempt against the chat completions API.
+  Apply `implementing` for the part a provider contributes to `Provider`.
+  Apply `openai_api` for the chat completions API with authentication.
+  Apply `ollama_api` for the same API without authentication.
+  Apply `httpx` for the request and the classes of its failures.
+  Apply `logging` for the records of the request.
 
 ---
 
-"Provider::OpenaiProvider(url: str, model: str, token: str | None = None)":
+"Provider::OpenaiProvider(url: str, model: str, token: str | None = None, timeout: float = 30.0, max_attempts: int = 3, max_tokens: int | None = None)":
   location: provider.py
   annotations: |
-    LLM provider for OpenAI and Ollama (compatible API).
+    LLM provider for OpenAI and Ollama.
 
-    `url`: the base URL of the API endpoint.
-    `model`: the identifier of the target model.
-    `token`: the API key for authentication. When None, the provider skips authentication (Ollama mode).
+    `url`: base URL of the API, without the version of the path.
+    `model`: identifier of the model.
+    `token`: key of the API. None — no authentication: the provider talks to Ollama.
+    `timeout`: seconds the service waits for one answer of the API.
+    `max_attempts`: maximum number of attempts of one request.
+    `max_tokens`: maximum number of tokens of the answer. None — no limit is sent.
+
+    Requirements:
+    - The token is a secret: it appears in no log record
+    - The operation that answers, the places, the time budget and the attempts come from `Provider` unchanged
+
+    Apply `implementing` for what this provider adds to `Provider`.
   methods:
-    "generate(prompt: str) -> answer:str": |
-      Send a generation request to the OpenAI-compatible chat completions endpoint via HTTP POST to {url}/v1/chat/completions.
+    "request(prompt: str, timeout: float) -> answer:str": |
+      One attempt against the chat completions API.
 
-      `prompt`: the complete prompt text to submit.
-      `answer`: the generated response text returned by the API.
+      `prompt`: complete text of the request to the model.
+      `timeout`: seconds this attempt may take in all.
+      `answer`: text the model generated.
 
-      Implement this method using the `openai_api` practice.
-      When the token constructor parameter is None, omit the Authorization header — apply the `ollama_api` practice.
+      Algorithm:
+      1. Ask the model for one chat completion with `prompt` and the model of the provider, and with the token limit when it is set
+      2. Authenticate with the key of the provider when it is given
+      3. Read the text of the answer from the response
+
+      Requirements:
+      - Every failure is reported as `LLMProviderError`; the kind of the failure decides whether it can be repeated
+      - A wait the API asks for is read from the response with `retry_after_seconds` and carried by the failure
+      - Without a token no authentication is sent
+
+      Apply `openai_api` for the endpoint, the body and the reading of the answer.
+      Apply `ollama_api` for the call without authentication.
+      Apply `httpx` for the request and the classes of the failures.
+      Apply `logging` for the details of the request and the response at DEBUG — without the header that carries the key.
 
 ---
 
 Author: Goga
 CreatedAt: 16/05/26
 Description: |
-  LLM provider for OpenAI and Ollama (compatible API).
+  LLM provider for OpenAI and Ollama.

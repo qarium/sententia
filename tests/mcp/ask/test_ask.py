@@ -1,94 +1,83 @@
 from __future__ import annotations
 
-from unittest.mock import MagicMock
-
 import pytest
-from sententia.endpoints import MCPTool
-from sententia.llm.provider.errors import LLMProviderError
+from sententia.endpoints import MCPTool, ToolHints
+from sententia.llm.provider import LLMProviderError
 from sententia.mcp.ask import AskTool, AskToolResult
 
 
-class TestAskContract:
-    def test_ask_tool_result_importable(self):
-        assert AskToolResult is not None
+class TestAskToolContract:
+    """Tests of the module under test."""
 
-    def test_ask_tool_importable(self):
-        assert AskTool is not None
+    def test_ask_tool_metadata(self) -> None:
+        tool = AskTool(None)
 
-    def test_ask_tool_is_mcptool_subclass(self):
-        assert issubclass(AskTool, MCPTool)
-
-    def test_ask_tool_properties(self):
-        mock_index = MagicMock()
-        mock_llm = MagicMock()
-        tool = AskTool(index=mock_index, llm_provider=mock_llm)
+        assert isinstance(tool, MCPTool)
         assert tool.name == "ask"
+        assert tool.title == "ask"
         assert tool.description == "Ask a question and get an answer based on indexed documents"
+        assert tool.annotations == ToolHints()
 
 
-class TestAskLogic:
-    def test_ask_tool_execute_returns_result(self):
-        mock_index = MagicMock()
-        mock_llm = MagicMock()
-        mock_llm.generate.return_value = "Настройте OAuth2"
-        mock_index.search.return_value = [
-            {"text": "auth guide", "source": "auth.md", "score": 0.9},
-        ]
-        tool = AskTool(index=mock_index, llm_provider=mock_llm)
-        result = tool.execute(query="как настроить авторизацию")
+class TestAskTool:
+    """Tests of the module under test."""
 
-        assert isinstance(result, AskToolResult)
-        assert result.answer == "Настройте OAuth2"
+    def test_ask_tool_execute_returns_the_result(self, answering_pipeline, request_log) -> None:
+        pipeline, _ = answering_pipeline
+
+        result = AskTool(pipeline).execute("authorization")
+
+        assert result == AskToolResult(answer="the answer", sources=["auth.md", "docs/setup.md"])
+        completed, details = request_log()
+        assert completed[:2] == ("INFO", "request completed")
+        assert completed[2] == {"operation": "ask", "top": None, "results": 2}
+        assert details[2] == {"operation": "ask", "query": "authorization", "response": result.model_dump(mode="json")}
+
+    def test_ask_tool_passes_the_top_of_the_call(self, answering_pipeline, request_log) -> None:
+        pipeline, _ = answering_pipeline
+
+        result = AskTool(pipeline).execute("authorization", 1)
+
         assert result.sources == ["auth.md"]
+        completed, _ = request_log()
+        assert completed[2] == {"operation": "ask", "top": 1, "results": 1}
 
-    def test_ask_tool_execute_llm_error(self):
-        mock_index = MagicMock()
-        mock_llm = MagicMock()
-        mock_llm.generate.side_effect = LLMProviderError("API error")
-        mock_index.search.return_value = [
-            {"text": "auth guide", "source": "auth.md", "score": 0.9},
-        ]
-        tool = AskTool(index=mock_index, llm_provider=mock_llm)
+    def test_ask_tool_without_data_is_a_regular_result(self, tmp_path, recording_provider) -> None:
+        from sententia.index import Index  # noqa: PLC0415
+        from sententia.rag import RagPipeline  # noqa: PLC0415
+        from sententia.storage import Storage  # noqa: PLC0415
 
-        with pytest.raises(LLMProviderError, match="API error"):
-            tool.execute(query="test")
+        provider = recording_provider()
+        provider.failure = AssertionError("the LLM must not be asked")
 
-    def test_ask_tool_default_top(self):
-        mock_index = MagicMock()
-        mock_llm = MagicMock()
-        mock_llm.generate.return_value = "answer"
-        mock_index.search.return_value = []
-        tool = AskTool(index=mock_index, llm_provider=mock_llm)
-        tool.execute(query="test")
+        result = AskTool(RagPipeline(Index(Storage(str(tmp_path))), provider)).execute("anything")
 
-        mock_index.search.assert_called_once_with("test", 10)
+        assert result.model_dump() == {"answer": "Недостаточно данных для ответа на данный вопрос", "sources": []}
+        assert provider.prompts == []
 
-    def test_ask_tool_execute_custom_top(self):
-        mock_index = MagicMock()
-        mock_llm = MagicMock()
-        mock_llm.generate.return_value = "answer"
-        mock_index.search.return_value = []
-        tool = AskTool(index=mock_index, llm_provider=mock_llm, top=3)
-        tool.execute(query="test")
+    @pytest.mark.parametrize("top", [0, -1])
+    def test_ask_tool_top_below_one_is_a_regular_result_without_data(self, answering_pipeline, top) -> None:
+        pipeline, provider = answering_pipeline
+        provider.failure = AssertionError("the LLM must not be asked")
 
-        mock_index.search.assert_called_once_with("test", 3)
+        result = AskTool(pipeline).execute("authorization", top)
 
-    def test_ask_tool_execute_top_from_argument(self):
-        mock_index = MagicMock()
-        mock_llm = MagicMock()
-        mock_llm.generate.return_value = "answer"
-        mock_index.search.return_value = []
-        tool = AskTool(index=mock_index, llm_provider=mock_llm)
-        tool.execute(query="test", top=5)
+        assert result.model_dump() == {"answer": "Недостаточно данных для ответа на данный вопрос", "sources": []}
+        assert provider.prompts == []
 
-        mock_index.search.assert_called_once_with("test", 5)
+    def test_ask_tool_lets_the_llm_failure_through_after_the_record(self, answering_pipeline, request_log) -> None:
+        pipeline, provider = answering_pipeline
+        provider.failure = LLMProviderError("the API did not answer in time")
 
-    def test_ask_tool_execute_top_none_falls_back_to_default(self):
-        mock_index = MagicMock()
-        mock_llm = MagicMock()
-        mock_llm.generate.return_value = "answer"
-        mock_index.search.return_value = []
-        tool = AskTool(index=mock_index, llm_provider=mock_llm, top=7)
-        tool.execute(query="test", top=None)
+        with pytest.raises(LLMProviderError, match="did not answer in time"):
+            AskTool(pipeline).execute("authorization")
 
-        mock_index.search.assert_called_once_with("test", 7)
+        ((level, message, fields),) = request_log()
+        assert (level, message) == ("INFO", "request failed")
+        assert fields == {"operation": "ask", "top": None, "results": 0, "error": "llm_unavailable"}
+
+    def test_ask_tool_expected_failure_names_the_llm(self) -> None:
+        tool = AskTool(None)
+
+        assert tool.expected_failure(LLMProviderError("any failure of the LLM")) == "LLM unavailable"
+        assert tool.expected_failure(RuntimeError("anything")) is None

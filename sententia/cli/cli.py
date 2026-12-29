@@ -7,31 +7,32 @@ from pydantic import BaseModel, ConfigDict
 
 
 class ParseCliResult(BaseModel):
-    """Data model for CLI argument parsing results.
+    """Values given on the command line.
 
-    Contains all parsed values and the path to the env file.
+    A value that is None was not given and overrides nothing.
 
     Attributes:
-        data_dir: Path to the Markdown files directory.
-        env_file: Path to the env configuration file. None means use default.
-        index_path: Path to the FAISS index file. None means in-memory index.
-        llm_protocol: LLM provider type (openai, anthropic, ollama).
-        llm_url: URL of the LLM API endpoint.
-        llm_model: Identifier of the LLM model.
-        llm_token: API key. None means get from ENV or env-file.
-        mcp: MCP Server mode flag. None means not specified (use config default).
-        host: Server bind address. None means not specified (use config default).
-        port: Server port. None means not specified (use config default).
+        data_dir: Path to the directory with the Markdown files.
+        env_file: Path to the env configuration file. None means the default env file is read.
+        index_path: Path to the file of the persisted index. None means the setting decides
+            between a persisted and an in-memory index.
+        llm_protocol: Protocol of the LLM provider (openai, anthropic, ollama).
+        llm_url: Base URL of the LLM API endpoint.
+        llm_model: LLM model identifier.
+        llm_token: API key. None means the key comes from the environment or the env file.
+        mcp: MCP server mode flag. None means the setting decides the mode.
+        host: Server bind address. None means the setting decides.
+        port: Server port. None means the setting decides.
     """
 
     model_config = ConfigDict(kw_only=True)
 
-    data_dir: str
+    data_dir: str | None = None
     env_file: str | None = None
     index_path: str | None = None
-    llm_protocol: str
-    llm_url: str
-    llm_model: str
+    llm_protocol: str | None = None
+    llm_url: str | None = None
+    llm_model: str | None = None
     llm_token: str | None = None
     mcp: bool | None = None
     host: str | None = None
@@ -39,30 +40,34 @@ class ParseCliResult(BaseModel):
 
 
 def parse_cli_args(argv: list[str] | None = None) -> ParseCliResult:
-    """Parse CLI arguments.
+    """Read the command line into overrides of the settings.
+
+    Every argument is an optional override of a setting — nothing on the command line is
+    mandatory. A mistake on the command line is reported by the parser and ends the program
+    with the code 2.
 
     Args:
-        argv: List of arguments. None means use sys.argv.
+        argv: Argument list. None means use sys.argv.
 
     Returns:
-        ParseCliResult with parsed values.
+        ParseCliResult: the values that were given; every other value is None.
     """
     if argv is None:
         argv = sys.argv[1:]
 
     parser = argparse.ArgumentParser(prog="sententia")
 
-    parser.add_argument("data_dir", help="Path to Markdown files directory")
+    parser.add_argument("data_dir", nargs="?", default=None, help="Path to Markdown files directory")
     parser.add_argument("--env-file", default=None, help="Path to env configuration file")
-    parser.add_argument("--index-path", default=None, help="Path to FAISS index file")
+    parser.add_argument("--index-path", default=None, help="Path to the index file — one ZIP archive")
     parser.add_argument(
         "--llm-protocol",
-        required=True,
         choices=["openai", "anthropic", "ollama"],
+        default=None,
         help="LLM provider type",
     )
-    parser.add_argument("--llm-url", required=True, help="LLM API endpoint URL")
-    parser.add_argument("--llm-model", required=True, help="LLM model identifier")
+    parser.add_argument("--llm-url", default=None, help="LLM API endpoint URL")
+    parser.add_argument("--llm-model", default=None, help="LLM model identifier")
     parser.add_argument("--llm-token", default=None, help="API key")
     parser.add_argument("--mcp", action="store_true", default=None, help="Run as MCP Server")
     parser.add_argument("--host", default=None, help="Server bind address")
@@ -70,15 +75,4 @@ def parse_cli_args(argv: list[str] | None = None) -> ParseCliResult:
 
     args = parser.parse_args(argv)
 
-    return ParseCliResult(
-        data_dir=args.data_dir,
-        env_file=args.env_file,
-        index_path=args.index_path,
-        llm_protocol=args.llm_protocol,
-        llm_url=args.llm_url,
-        llm_model=args.llm_model,
-        llm_token=args.llm_token,
-        mcp=args.mcp,
-        host=args.host,
-        port=args.port,
-    )
+    return ParseCliResult(**vars(args))

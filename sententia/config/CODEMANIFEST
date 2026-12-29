@@ -1,48 +1,141 @@
 Usages:
   conventions: .goga/usages/conventions.md
   pydantic: .goga/usages/cooks/pydantic.md
+  dotenv: .goga/usages/cooks/dotenv.md
 
 Annotations: |
-  Apply `conventions` for coding and testing standards.
-  Apply `pydantic` patterns when implementing data models in this cell.
+  Use `conventions` for code writing rules and testing.
+
+  This cell holds every setting of the service — the only place where a value is read from the environment, the env file or the command line.
+  A configuration is complete and valid when it is created: an invalid one is never handed to the service.
+  Apply `pydantic` for the settings model and for the validation of values.
+  Apply `dotenv` for reading and checking the env file.
 
 ---
 
 "SententiaConfig(env_file: str | None = None, cli_overrides: dict[str, Any] | None = None)":
   location: config.py
   annotations: |
-    Application configuration model.
-    Resolves values from ENV variables with the SENTENTIA_ prefix and from a dotenv file.
-    Resolution priority: `cli_overrides` > ENV > dotenv file > built-in defaults.
+    Configuration of the service — thirty-two settings resolved from four sources.
 
-    `env_file` (str | None): filesystem path to a dotenv file. When the value is None, the model uses ".env" as the default path.
-    `cli_overrides` (dict[str, Any] | None): a dictionary of values provided by the CLI layer. Each key corresponds to a configuration field name. Values may be of type str, int, or bool. Non-None values take precedence over ENV and dotenv sources.
+    `env_file`: path to the env file. When None, the file ".env" of the working directory is read when it exists.
+    `cli_overrides`: values given on the command line by field name. Only a value that is set takes part.
 
-    The agent must use `pydantic` BaseModel as the base class for this model.
-    The agent must apply `conventions` rules for code and test authoring.
+    Resolution priority: `cli_overrides` > environment variables with the prefix SENTENTIA_ > env file > built-in defaults.
+
+    Algorithm:
+    1. Check the env file: a file given explicitly must exist and be readable, and every line of it must parse; the default ".env" may be absent
+    2. Read the environment variables with the prefix and apply `cli_overrides` over them
+    3. Check types, values and requiredness of every setting
+    4. Collect the names with the prefix that are not settings
+    5. When a check fails, stop with one `SententiaConfigError` that lists every failure; otherwise the configuration is ready
+
+    Requirements:
+    - The env file is read as written: no value of the file is substituted into another value
+    - Required settings: data_dir, llm_protocol, llm_url and llm_model; llm_token only for the protocol "anthropic"
+    - An empty value counts as not set — for the two prefixes it is the setting itself: no prefix is put before the text
+    - Every setting is checked, whatever the mode of the service
+    - chunk_overlap is less than chunk_size; data_dir is an existing directory
+    - A secret never appears in the text of an error
+    - A configuration created in code passes through the same checks
+
+    Apply `pydantic` for the model, the sources of the values and the validation.
+    Apply `dotenv` for the check of the env file.
   properties:
     "data_dir -> str": |
-      Directory path containing Markdown documents for indexing. Defaults to an empty string.
+      Directory with the Markdown files of the knowledge base. Required; an empty directory is allowed.
     "index_path -> str | None": |
-      Filesystem path to a persisted FAISS index file. None indicates an in-memory index.
+      File of the persisted index. None — the index lives in memory and is never saved.
     "llm_protocol -> str": |
-      LLM provider identifier: "openai", "anthropic", or "ollama".
+      Protocol of the LLM API. Required; one of "openai", "anthropic", "ollama".
     "llm_url -> str": |
-      Base URL of the LLM provider API endpoint.
+      Base URL of the LLM API without the version of the path. Required.
     "llm_model -> str": |
-      Identifier of the LLM model to invoke.
+      Identifier of the LLM model. Required.
     "llm_token -> str | None": |
-      API authentication key for the LLM provider. None indicates no authentication required (e.g. Ollama).
+      Key of the LLM API. Required for the protocol "anthropic"; not needed for "ollama". A secret — it is never printed.
     "mcp -> bool": |
-      Boolean flag that enables MCP Server mode. Defaults to False.
+      Mode of the service: True — MCP server, False — REST API.
     "host -> str": |
-      Server bind address. Defaults to "0.0.0.0".
+      Address the server binds to.
     "port -> int": |
-      Server listen port. Defaults to 8000.
+      Port of the server; from 1 to 65535.
+    "refresh_interval -> int": |
+      Seconds between the checks of the index in the background; 0 or greater. 0 — no check in the background.
+    "index_code_blocks -> bool": |
+      Whether fenced code blocks stay in the indexed text.
+    "chunk_size -> int": |
+      Number of characters of a chunk; greater than 0.
+    "chunk_overlap -> int": |
+      Number of characters two neighbouring chunks share; 0 or greater and less than the chunk size.
+    "embedder_model -> str": |
+      Name of the embedding model on the Hugging Face Hub, or a local path.
+    "passage_prefix -> str": |
+      Text put before every indexed chunk. It may be empty — then no prefix is put before a chunk.
+      The default ends with a space — the space is part of the value.
+    "query_prefix -> str": |
+      Text put before every query. It may be empty — then no prefix is put before a query.
+      The default ends with a space — the space is part of the value.
+    "exclude_dir_suffixes -> list[str]": |
+      Suffixes of directory names. A directory whose name ends with one of them is left out of the knowledge base with all of its content.
+    "mcp_title -> str": |
+      Title of the server shown to an MCP client.
+    "mcp_instructions -> str": |
+      Instructions for the model that uses the MCP server. The default is:
+      "Use search first to find relevant passages in the knowledge base. Then use ask to answer the user's question from those passages.
+      Use files to read a full source page by its path from the results of search or ask. Answer in the language of the user's question."
+    "mcp_website_url -> str": |
+      Website of the server; an http or https URL.
+    "mcp_icons -> list[str] | None": |
+      URLs of the icons of the server for MCP clients; each an http or https URL. None — no icons.
+    "mcp_json_response -> bool": |
+      Whether the MCP endpoint answers with JSON instead of a stream of events.
+    "mcp_stateless_http -> bool": |
+      Whether every request to the MCP endpoint stands alone, without a session.
+    "mcp_path -> str": |
+      Path of the MCP endpoint; it starts with "/".
+    "ask_top -> int": |
+      Number of context chunks passed to the LLM when a request does not set one; 1 or greater.
+    "rag_prompt -> str": |
+      Template of the prompt. It must contain the placeholders {context} and {query}; the optional {fallback} stands for the no-data text; any other braces are plain text.
+      Another placeholder of the form {word} — {question}, for example — is a failure of the configuration, like a missing placeholder.
+      The default is the default template of the RAG pipeline, kept in this cell: the configuration imports no cell of the domain.
+    "rag_no_answer -> str": |
+      Text given instead of an answer when the knowledge base has no data. The default is "Недостаточно данных для ответа на данный вопрос" — the default of the RAG pipeline, kept in this cell.
+    "llm_timeout -> float": |
+      Seconds the service waits for the answer of the LLM; greater than 0.
+    "llm_max_tokens -> int | None": |
+      Maximum number of tokens of the LLM answer; greater than 0. None — the default of the provider in use.
+    "llm_attempts -> int": |
+      Maximum number of attempts of one LLM request; 1 or greater.
+    "log_level -> str": |
+      Level of the logs of the service — "DEBUG", "INFO", "WARNING", "ERROR" or "CRITICAL".
+    "log_format -> str": |
+      Form of the logs — "json" or "text".
+    "unknown_variables -> list[str]": |
+      Names with the prefix SENTENTIA_ found in the environment or in the env file that are not settings.
+      A warning about them is written when the service starts, after the logging configuration is in effect.
+
+"SententiaConfigError(message: str)":
+  location: errors.py
+  annotations: |
+    Error of an invalid configuration. It is raised when the configuration is created.
+
+    `message`: every failure of the configuration, one per line, in the order of the settings.
+
+    Requirements:
+    - A line has the fixed form — the name of the variable, what is wrong, what is expected:
+      SENTENTIA_LLM_PROTOCOL: 'gpt' — expected one of: openai, anthropic, ollama
+      SENTENTIA_DATA_DIR: required (not set by CLI, environment or .env)
+    - A failure of the env file is one line named by the path of the file; a line that does not parse is named by its number
+    - A command line prints the text to the error stream and exits with the code 1; used as a library, the error carries the same text
+  properties:
+    "message -> str": |
+      Text of the error. It mirrors the constructor parameter.
 
 ---
 
 Author: Goga
 CreatedAt: 08/06/26
 Description: |
-  Application configuration cell. Pydantic model that resolves configuration values from environment variables, dotenv file, and CLI overrides with defined priority.
+  Settings of the service.

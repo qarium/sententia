@@ -1,585 +1,400 @@
 from __future__ import annotations
 
 import inspect
-import subprocess
+import json
 import sys
-from unittest.mock import MagicMock, patch
+from importlib.metadata import PackageNotFoundError
+from unittest import mock
 
 import pytest
 import sententia
-import sententia.__main__
 from sententia.__main__ import main
-from sententia.config import SententiaConfig
+from sententia.app import McpServerInfo
+from sententia.index import Index, IndexSettings
+from sententia.llm import AnthropicProvider, OpenaiProvider
+from sententia.rag import RagPipeline
+from sententia.storage import Storage
+
+DEFAULT_INSTRUCTIONS = (
+    "Use search first to find relevant passages in the knowledge base. Then use ask to answer the user's question "
+    "from those passages. Use files to read a full source page by its path from the results of search or ask. "
+    "Answer in the language of the user's question."
+)
+REQUIRED = ("SENTENTIA_DATA_DIR", "SENTENTIA_LLM_PROTOCOL", "SENTENTIA_LLM_URL", "SENTENTIA_LLM_MODEL")
+
+
+class RecordingContainer:
+    """A stand-in for the container of the service: it records how it was built and what was registered."""
+
+    calls: dict[str, object]
+
+    def __init__(self, **kwargs: object) -> None:
+        self.kwargs = kwargs
+        RecordingContainer.calls["container"] = self
+        self.tools: list[object] = []
+        self.resources: list[object] = []
+
+    def add_mcp_tool(self, tool: object) -> None:
+        self.tools.append(tool)
+
+    def add_rest_resource(self, resource: object) -> None:
+        self.resources.append(resource)
+
+    def run(self, **kwargs: object) -> None:
+        RecordingContainer.calls["run"] = kwargs
+        failure = RecordingContainer.calls.get("run_failure")
+        if failure is not None:
+            raise failure
+
+
+@pytest.fixture
+def service(tmp_path, monkeypatch):
+    """The required settings of the service in the environment and a known version; sets more variables on request."""
+    monkeypatch.setenv("SENTENTIA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("SENTENTIA_LLM_PROTOCOL", "openai")
+    monkeypatch.setenv("SENTENTIA_LLM_URL", "https://api.example.com")
+    monkeypatch.setenv("SENTENTIA_LLM_MODEL", "gpt-4")
+    monkeypatch.setattr("sententia.__main__.version", lambda _name: "1.2.3")
+
+    def set(**variables: str) -> None:
+        for name, value in variables.items():
+            monkeypatch.setenv("SENTENTIA_" + name.upper(), value)
+
+    return set
+
+
+@pytest.fixture
+def assembly(monkeypatch, restore_logging):
+    """Replaces the container by a recording stand-in and spies on the cells of the domain."""
+    calls: dict[str, object] = {}
+    RecordingContainer.calls = calls
+    spies = {
+        "storage": mock.Mock(wraps=Storage),
+        "index": mock.Mock(wraps=Index),
+        "openai": mock.Mock(wraps=OpenaiProvider),
+        "anthropic": mock.Mock(wraps=AnthropicProvider),
+        "rag": mock.Mock(wraps=RagPipeline),
+    }
+    monkeypatch.setattr("sententia.app.SententiaApp", RecordingContainer)
+    monkeypatch.setattr("sententia.storage.Storage", spies["storage"])
+    monkeypatch.setattr("sententia.index.Index", spies["index"])
+    monkeypatch.setattr("sententia.llm.OpenaiProvider", spies["openai"])
+    monkeypatch.setattr("sententia.llm.AnthropicProvider", spies["anthropic"])
+    monkeypatch.setattr("sententia.rag.RagPipeline", spies["rag"])
+    calls["spies"] = spies
+    yield calls
+    if spies["rag"].call_args is not None:
+        spies["rag"].call_args.args[1].close()
+
+
+def stderr_records(capsys) -> list[dict[str, object]]:
+    """The JSON lines the service wrote to the error stream."""
+    return [json.loads(line) for line in capsys.readouterr().err.splitlines() if line.startswith("{")]
 
 
 class TestMainContract:
-    """Contract tests for sententia root module and __main__."""
+    """Tests of the module under test."""
 
-    def test_main_importable(self):
-        """main must be importable from sententia.__main__."""
-        assert callable(main)
+    def test_main_importable_with_its_signature(self) -> None:
+        parameters = inspect.signature(main).parameters
 
-    def test_main_signature(self):
-        """main must accept argv: list[str] | None = None and return None."""
-        sig = inspect.signature(main)
-        params = list(sig.parameters.keys())
-        assert params == ["argv"]
-        assert sig.parameters["argv"].default is None
+        assert list(parameters) == ["argv"]
+        assert parameters["argv"].default is None
 
-    def test_build_parser_removed(self):
-        """build_parser has been deleted from __main__."""
-        assert not hasattr(sententia.__main__, "build_parser")
+    def test_root_facade_exports_its_twenty_names(self) -> None:
+        assert sententia.__all__ == [
+            "AnthropicProvider",
+            "AskRequest",
+            "AskResource",
+            "AskResponse",
+            "AskTool",
+            "FileResponse",
+            "FilesResource",
+            "FilesTool",
+            "Index",
+            "MCPTool",
+            "OpenaiProvider",
+            "RESTResource",
+            "SearchRequest",
+            "SearchResource",
+            "SearchResponse",
+            "SearchResultItem",
+            "SearchTool",
+            "SententiaApp",
+            "Storage",
+            "ask",
+        ]
 
-    def test_storage_importable_from_sententia(self):
-        """Storage must be importable from sententia (lazy)."""
-        assert hasattr(sententia, "Storage")
-
-    def test_index_importable_from_sententia(self):
-        """Index must be importable from sententia (lazy)."""
-        assert hasattr(sententia, "Index")
-
-    def test_sententia_app_importable_from_sententia(self):
-        """SententiaApp must be importable from sententia (lazy)."""
-        assert hasattr(sententia, "SententiaApp")
-
-    def test_llm_providers_importable_from_sententia(self):
-        """OpenaiProvider and AnthropicProvider must be importable from sententia (lazy)."""
-        assert hasattr(sententia, "OpenaiProvider")
-        assert hasattr(sententia, "AnthropicProvider")
-
-    def test_ask_importable_from_sententia(self):
-        """ask must be importable from sententia (lazy)."""
-        assert hasattr(sententia, "ask")
-
-    def test_openai_provider_importable(self):
-        """OpenaiProvider must be importable from sententia.llm."""
-        from sententia.llm import OpenaiProvider  # noqa: PLC0415
-
-        assert OpenaiProvider is not None
-
-    def test_anthropic_provider_importable(self):
-        """AnthropicProvider must be importable from sententia.llm."""
-        from sententia.llm import AnthropicProvider  # noqa: PLC0415
-
-        assert AnthropicProvider is not None
-
-    def test_files_resource_importable(self):
-        """FilesResource must be importable from sententia.api."""
-        from sententia.api import FilesResource  # noqa: PLC0415
-
-        assert FilesResource is not None
-
-    def test_search_resource_importable(self):
-        """SearchResource must be importable from sententia.api."""
-        from sententia.api import SearchResource  # noqa: PLC0415
-
-        assert SearchResource is not None
-
-    def test_ask_resource_importable(self):
-        """AskResource must be importable from sententia.api."""
-        from sententia.api import AskResource  # noqa: PLC0415
-
-        assert AskResource is not None
+    @pytest.mark.parametrize("name", sententia.__all__)
+    def test_root_facade_gives_every_name(self, name) -> None:
+        assert getattr(sententia, name) is not None
 
 
-class TestMainLogic:
-    """Logic tests for main() with delegated CLI parsing and config."""
+class TestMain:
+    """Tests of the module under test."""
 
-    @patch("sententia.app.SententiaApp")
-    @patch("sententia.llm.OpenaiProvider")
-    @patch("sententia.index.Index")
-    @patch("sententia.storage.Storage")
-    def test_main_rest_mode(self, mock_storage_cls, mock_index_cls, mock_llm_cls, mock_app_cls, tmp_path):
-        """main() in REST mode: 3 resources, 0 tools, run with host and port."""
-        mock_app = MagicMock()
-        mock_app_cls.return_value = mock_app
+    def test_main_starts_without_arguments_from_the_environment(self, service, assembly, knowledge_base) -> None:
+        main([])
 
-        with (
-            patch("sententia.api.SearchResource"),
-            patch("sententia.api.AskResource"),
-            patch("sententia.api.FilesResource"),
-        ):
-            main(
-                [
-                    str(tmp_path),
-                    "--llm-protocol",
-                    "openai",
-                    "--llm-url",
-                    "http://localhost",
-                    "--llm-model",
-                    "gpt-4",
-                ]
-            )
-
-            assert mock_app.add_rest_resource.call_count == 3
-            mock_app.add_mcp_tool.assert_not_called()
-            mock_app.run.assert_called_once_with(host="0.0.0.0", port=8000)
-
-    @patch("sententia.app.SententiaApp")
-    @patch("sententia.llm.OpenaiProvider")
-    @patch("sententia.index.Index")
-    @patch("sententia.storage.Storage")
-    def test_main_mcp_mode(self, mock_storage_cls, mock_index_cls, mock_llm_cls, mock_app_cls, tmp_path):
-        """main() with --mcp: 3 tools, 0 resources, run called."""
-        mock_app = MagicMock()
-        mock_app_cls.return_value = mock_app
-
-        with (
-            patch("sententia.mcp.SearchTool"),
-            patch("sententia.mcp.AskTool"),
-            patch("sententia.mcp.FilesTool"),
-        ):
-            main(
-                [
-                    str(tmp_path),
-                    "--llm-protocol",
-                    "ollama",
-                    "--llm-url",
-                    "http://localhost:11434",
-                    "--llm-model",
-                    "llama3",
-                    "--mcp",
-                ]
-            )
-
-            assert mock_app.add_mcp_tool.call_count == 3
-            mock_app.add_rest_resource.assert_not_called()
-            mock_app.run.assert_called_once()
-
-    @patch("sententia.app.SententiaApp")
-    @patch("sententia.llm.OpenaiProvider")
-    @patch("sententia.index.Index")
-    @patch("sententia.storage.Storage")
-    def test_main_with_env_file(self, mock_storage_cls, mock_index_cls, mock_llm_cls, mock_app_cls, tmp_path):
-        """main() passes --env-file to SententiaConfig."""
-        mock_app = MagicMock()
-        mock_app_cls.return_value = mock_app
-        env_file_path = str(tmp_path / "custom.env")
-
-        with (
-            patch("sententia.api.SearchResource"),
-            patch("sententia.api.AskResource"),
-            patch("sententia.api.FilesResource"),
-            patch("sententia.config.SententiaConfig", wraps=SententiaConfig) as spy_config,
-        ):
-            main(
-                [
-                    str(tmp_path),
-                    "--env-file",
-                    env_file_path,
-                    "--llm-protocol",
-                    "openai",
-                    "--llm-url",
-                    "http://localhost",
-                    "--llm-model",
-                    "gpt-4",
-                ]
-            )
-
-            spy_config.assert_called_once()
-            call_kwargs = spy_config.call_args.kwargs
-            assert call_kwargs["env_file"] == env_file_path
-
-    def test_main_unknown_protocol_raises_error(self):
-        """main() raises ValueError for unknown LLM protocol."""
-        from sententia.cli import ParseCliResult  # noqa: PLC0415
-
-        with patch("sententia.cli.parse_cli_args") as mock_parse:
-            mock_parse.return_value = ParseCliResult(
-                data_dir="data",
-                llm_protocol="invalid",
-                llm_url="http://api",
-                llm_model="test",
-            )
-            with pytest.raises(ValueError, match="Unknown LLM protocol"):
-                main()
-
-    @patch("sententia.app.SententiaApp")
-    @patch("sententia.llm.OpenaiProvider")
-    @patch("sententia.index.Index")
-    @patch("sententia.storage.Storage")
-    def test_main_with_index_path_none(self, mock_storage_cls, mock_index_cls, mock_llm_cls, mock_app_cls, tmp_path):
-        """main() without --index-path passes None to Index (in-memory mode)."""
-        mock_app = MagicMock()
-        mock_app_cls.return_value = mock_app
-
-        with (
-            patch("sententia.api.SearchResource"),
-            patch("sententia.api.AskResource"),
-            patch("sententia.api.FilesResource"),
-        ):
-            main(
-                [
-                    str(tmp_path),
-                    "--llm-protocol",
-                    "openai",
-                    "--llm-url",
-                    "http://localhost",
-                    "--llm-model",
-                    "gpt-4",
-                ]
-            )
-
-            call_args = mock_index_cls.call_args
-            assert call_args[0][1] is None
-
-    @patch("sententia.app.SententiaApp")
-    @patch("sententia.llm.OpenaiProvider")
-    @patch("sententia.index.Index")
-    @patch("sententia.storage.Storage")
-    def test_main_with_index_path_set(self, mock_storage_cls, mock_index_cls, mock_llm_cls, mock_app_cls, tmp_path):
-        """main() with --index-path passes the path to Index."""
-        mock_app = MagicMock()
-        mock_app_cls.return_value = mock_app
-
-        with (
-            patch("sententia.api.SearchResource"),
-            patch("sententia.api.AskResource"),
-            patch("sententia.api.FilesResource"),
-        ):
-            main(
-                [
-                    str(tmp_path),
-                    "--index-path",
-                    "/tmp/test.faiss",
-                    "--llm-protocol",
-                    "openai",
-                    "--llm-url",
-                    "http://localhost",
-                    "--llm-model",
-                    "gpt-4",
-                ]
-            )
-
-            call_args = mock_index_cls.call_args
-            assert call_args[0][1] == "/tmp/test.faiss"
-
-    @patch("sententia.app.SententiaApp")
-    @patch("sententia.llm.OpenaiProvider")
-    @patch("sententia.index.Index")
-    @patch("sententia.storage.Storage")
-    def test_main_with_llm_token_none(self, mock_storage_cls, mock_index_cls, mock_llm_cls, mock_app_cls, tmp_path):
-        """main() without --llm-token passes None to LLM provider."""
-        mock_app = MagicMock()
-        mock_app_cls.return_value = mock_app
-
-        with (
-            patch("sententia.api.SearchResource"),
-            patch("sententia.api.AskResource"),
-            patch("sententia.api.FilesResource"),
-        ):
-            main(
-                [
-                    str(tmp_path),
-                    "--llm-protocol",
-                    "openai",
-                    "--llm-url",
-                    "http://localhost",
-                    "--llm-model",
-                    "gpt-4",
-                ]
-            )
-
-            mock_llm_cls.assert_called_once_with("http://localhost", "gpt-4", None)
-
-
-class TestMainHelpOutput:
-    """Tests for CLI help output."""
-
-    def test_help_output(self):
-        """python -m sententia --help outputs all arguments."""
-        result = subprocess.run(
-            [sys.executable, "-m", "sententia", "--help"],
-            capture_output=True,
-            text=True,
-            check=False,
+        assert assembly["run"] == {"host": "0.0.0.0", "port": 8000}
+        container = assembly["container"]
+        assert (container.kwargs["mcp_path"], container.kwargs["mcp_json_response"]) == ("/mcp", True)
+        assert container.kwargs["mcp_stateless_http"] is True
+        assert container.kwargs["job_interval"] == 60
+        assert container.kwargs["server_info"] == McpServerInfo(
+            title="Sententia",
+            instructions=DEFAULT_INSTRUCTIONS,
+            website_url="https://qarium.github.io/sententia/",
+            version="1.2.3",
         )
-        assert result.returncode == 0
-        expected_args = (
-            "--env-file",
-            "--index-path",
-            "--llm-protocol",
-            "--llm-url",
-            "--llm-model",
-            "--llm-token",
-            "--host",
-            "--port",
-            "--mcp",
+        job, source = container.kwargs["periodic_job"], container.kwargs["health_source"]
+        assert isinstance(job.__self__, Index)
+        assert (job.__func__, source.__func__) == (Index.refresh, Index.health)
+        assert source.__self__ is job.__self__
+
+    def test_main_passes_the_settings_to_the_cells(self, service, assembly, knowledge_base) -> None:
+        service(
+            INDEX_PATH="/data/index.bin",
+            LLM_TOKEN="sk-secret",
+            LLM_TIMEOUT="2.5",
+            LLM_ATTEMPTS="5",
+            LLM_MAX_TOKENS="100",
+            EMBEDDER_MODEL="intfloat/multilingual-e5-small",
+            CHUNK_SIZE="400",
+            CHUNK_OVERLAP="40",
+            PASSAGE_PREFIX="p/ ",
+            QUERY_PREFIX="q/ ",
+            INDEX_CODE_BLOCKS="false",
+            EXCLUDE_DIR_SUFFIXES=".git, .obsidian",
+            REFRESH_INTERVAL="0",
+            ASK_TOP="3",
+            RAG_PROMPT="Answer {query} with {context}",
+            RAG_NO_ANSWER="Nothing found",
+            MCP_PATH="/protocol",
+            MCP_JSON_RESPONSE="false",
+            MCP_STATELESS_HTTP="false",
+            MCP_TITLE="Knowledge",
+            MCP_ICONS="https://example.com/i.png",
+            HOST="127.0.0.1",
+            PORT="9000",
         )
-        for arg in expected_args:
-            assert arg in result.stdout
-        # Positional arg shown without -- prefix
-        assert "data_dir" in result.stdout
-        assert "--data-dir" not in result.stdout
+        spies = assembly["spies"]
 
+        main([])
 
-class TestMainProviderTypes:
-    """Tests verifying main() uses correct provider types."""
+        assert spies["storage"].call_args.args[1] == [".git", ".obsidian"]
+        index_call = spies["index"].call_args
+        assert index_call.args[1] == "/data/index.bin"
+        assert index_call.kwargs["settings"] == IndexSettings(
+            embedder_model="intfloat/multilingual-e5-small",
+            chunk_size=400,
+            chunk_overlap=40,
+            passage_prefix="p/ ",
+            query_prefix="q/ ",
+            index_code_blocks=False,
+        )
+        assert spies["openai"].call_args.args == ("https://api.example.com", "gpt-4", "sk-secret", 2.5, 5, 100)
+        assert spies["rag"].call_args.args[2:] == ("Answer {query} with {context}", "Nothing found", 3)
+        container = assembly["container"]
+        assert (container.kwargs["mcp_path"], container.kwargs["mcp_json_response"]) == ("/protocol", False)
+        assert container.kwargs["mcp_stateless_http"] is False
+        assert (container.kwargs["job_interval"], assembly["run"]) == (0, {"host": "127.0.0.1", "port": 9000})
+        assert (container.kwargs["server_info"].title, container.kwargs["server_info"].icons) == (
+            "Knowledge",
+            ["https://example.com/i.png"],
+        )
 
-    @patch("sententia.app.SententiaApp")
-    @patch("sententia.llm.OpenaiProvider")
-    @patch("sententia.index.Index")
-    @patch("sententia.storage.Storage")
-    def test_main_uses_openai_provider_for_ollama(
-        self, mock_storage_cls, mock_index_cls, mock_openai_cls, mock_app_cls, tmp_path
-    ):
-        """main() with --llm-protocol ollama creates OpenaiProvider."""
-        mock_app = MagicMock()
-        mock_app_cls.return_value = mock_app
+    def test_main_registers_three_resources_in_rest_mode(self, service, assembly, knowledge_base) -> None:
+        main([])
 
-        with (
-            patch("sententia.mcp.SearchTool"),
-            patch("sententia.mcp.AskTool"),
-            patch("sententia.mcp.FilesTool"),
-        ):
-            main(
-                [
-                    str(tmp_path),
-                    "--llm-protocol",
-                    "ollama",
-                    "--llm-url",
-                    "http://localhost:11434",
-                    "--llm-model",
-                    "llama3",
-                    "--mcp",
-                ]
-            )
+        assert [type(resource).__name__ for resource in assembly["container"].resources] == [
+            "SearchResource",
+            "AskResource",
+            "FilesResource",
+        ]
+        assert assembly["container"].tools == []
 
-            mock_openai_cls.assert_called_once_with("http://localhost:11434", "llama3", None)
+    def test_main_registers_three_tools_in_mcp_mode(self, service, assembly, knowledge_base) -> None:
+        service(MCP="true")
 
-    @patch("sententia.app.SententiaApp")
-    @patch("sententia.llm.OpenaiProvider")
-    @patch("sententia.index.Index")
-    @patch("sententia.storage.Storage")
-    def test_main_uses_openai_provider_for_openai(
-        self, mock_storage_cls, mock_index_cls, mock_openai_cls, mock_app_cls, tmp_path
-    ):
-        """main() with --llm-protocol openai creates OpenaiProvider."""
-        mock_app = MagicMock()
-        mock_app_cls.return_value = mock_app
+        main([])
 
-        with (
-            patch("sententia.mcp.SearchTool"),
-            patch("sententia.mcp.AskTool"),
-            patch("sententia.mcp.FilesTool"),
-        ):
-            main(
-                [
-                    str(tmp_path),
-                    "--llm-protocol",
-                    "openai",
-                    "--llm-url",
-                    "http://api",
-                    "--llm-model",
-                    "gpt-4",
-                    "--llm-token",
-                    "sk-test",
-                    "--mcp",
-                ]
-            )
+        tools = assembly["container"].tools
+        assert [tool.name for tool in tools] == ["search", "ask", "files"]
+        assert [tool.title for tool in tools] == ["search", "ask", "files"]
+        assert assembly["container"].resources == []
 
-            mock_openai_cls.assert_called_once_with("http://api", "gpt-4", "sk-test")
+    def test_main_uses_the_anthropic_provider_for_anthropic(self, service, assembly, knowledge_base) -> None:
+        service(LLM_PROTOCOL="anthropic", LLM_TOKEN="sk-ant")
 
-    @patch("sententia.app.SententiaApp")
-    @patch("sententia.llm.AnthropicProvider")
-    @patch("sententia.index.Index")
-    @patch("sententia.storage.Storage")
-    def test_main_uses_anthropic_provider_for_anthropic(
-        self, mock_storage_cls, mock_index_cls, mock_anthropic_cls, mock_app_cls, tmp_path
-    ):
-        """main() with --llm-protocol anthropic creates AnthropicProvider."""
-        mock_app = MagicMock()
-        mock_app_cls.return_value = mock_app
+        main([])
 
-        with (
-            patch("sententia.mcp.SearchTool"),
-            patch("sententia.mcp.AskTool"),
-            patch("sententia.mcp.FilesTool"),
-        ):
-            main(
-                [
-                    str(tmp_path),
-                    "--llm-protocol",
-                    "anthropic",
-                    "--llm-url",
-                    "https://api.anthropic.com",
-                    "--llm-model",
-                    "claude-3",
-                    "--llm-token",
-                    "sk-ant-test",
-                    "--mcp",
-                ]
-            )
+        spies = assembly["spies"]
+        assert spies["anthropic"].call_args.args == ("https://api.example.com", "gpt-4", "sk-ant", 30.0, 3, None)
+        spies["openai"].assert_not_called()
 
-            mock_anthropic_cls.assert_called_once_with("https://api.anthropic.com", "claude-3", "sk-ant-test")
+    def test_main_uses_the_openai_provider_for_ollama(self, service, assembly, knowledge_base) -> None:
+        service(LLM_PROTOCOL="ollama")
 
+        main([])
 
-class TestMainMcpMode:
-    """Logic tests for main() MCP mode."""
+        assembly["spies"]["anthropic"].assert_not_called()
+        assert assembly["spies"]["openai"].call_args.args[2] is None
 
-    @patch("sententia.app.SententiaApp")
-    @patch("sententia.llm.OpenaiProvider")
-    @patch("sententia.index.Index")
-    @patch("sententia.storage.Storage")
-    def test_main_mcp_flag_creates_tools(self, mock_storage_cls, mock_index_cls, mock_llm_cls, mock_app_cls, tmp_path):
-        """main() with --mcp creates SearchTool, AskTool, FilesTool and calls add_mcp_tool 3 times."""
-        mock_app = MagicMock()
-        mock_app_cls.return_value = mock_app
+    def test_main_reads_the_version_from_the_package(self, service, assembly, knowledge_base, monkeypatch) -> None:
+        monkeypatch.setattr("sententia.__main__.version", lambda _name: "9.9.9")
 
-        with (
-            patch("sententia.mcp.SearchTool") as mock_search_tool,
-            patch("sententia.mcp.AskTool") as mock_ask_tool,
-            patch("sententia.mcp.FilesTool") as mock_files_tool,
-        ):
-            main(
-                [
-                    str(tmp_path),
-                    "--llm-protocol",
-                    "ollama",
-                    "--llm-url",
-                    "http://localhost:11434",
-                    "--llm-model",
-                    "llama3",
-                    "--mcp",
-                ]
-            )
+        main([])
 
-            mock_search_tool.assert_called_once()
-            mock_ask_tool.assert_called_once()
-            mock_files_tool.assert_called_once()
-            assert mock_app.add_mcp_tool.call_count == 3
-            mock_app.run.assert_called_once()
+        assert assembly["container"].kwargs["server_info"].version == "9.9.9"
 
-    @patch("sententia.app.SententiaApp")
-    @patch("sententia.llm.OpenaiProvider")
-    @patch("sententia.index.Index")
-    @patch("sententia.storage.Storage")
-    def test_main_mcp_does_not_create_rest_resources(
-        self, mock_storage_cls, mock_index_cls, mock_llm_cls, mock_app_cls, tmp_path
-    ):
-        """main() with --mcp does not create REST resources."""
-        mock_app = MagicMock()
-        mock_app_cls.return_value = mock_app
+    def test_main_applies_logging_before_the_first_component(
+        self, service, assembly, knowledge_base, monkeypatch
+    ) -> None:
+        from sententia import observability  # noqa: PLC0415
 
-        with (
-            patch("sententia.mcp.SearchTool"),
-            patch("sententia.mcp.AskTool"),
-            patch("sententia.mcp.FilesTool"),
-            patch("sententia.api.SearchResource") as mock_search_res,
-            patch("sententia.api.AskResource") as mock_ask_res,
-            patch("sententia.api.FilesResource") as mock_files_res,
-        ):
-            main(
-                [
-                    str(tmp_path),
-                    "--llm-protocol",
-                    "ollama",
-                    "--llm-url",
-                    "http://localhost:11434",
-                    "--llm-model",
-                    "llama3",
-                    "--mcp",
-                ]
-            )
+        order: list[str] = []
+        monkeypatch.setattr(observability, "apply_logging_config", lambda _config: order.append("logging"))
+        spies = assembly["spies"]
+        real_storage = Storage
+        monkeypatch.setattr(
+            spies["storage"], "side_effect", lambda *args: (order.append("storage"), real_storage(*args))[1]
+        )
 
-            mock_search_res.assert_not_called()
-            mock_ask_res.assert_not_called()
-            mock_files_res.assert_not_called()
-            mock_app.add_rest_resource.assert_not_called()
+        main([])
 
+        assert order == ["logging", "storage"]
 
-class TestMainTopParameter:
-    """Tests verifying main() passes top=10 to AskResource/AskTool."""
+    def test_main_writes_the_start_record_without_the_token(self, service, assembly, knowledge_base, capsys) -> None:
+        service(LLM_TOKEN="sk-secret-value", PORT="9000")
 
-    @patch("sententia.app.SententiaApp")
-    @patch("sententia.llm.OpenaiProvider")
-    @patch("sententia.index.Index")
-    @patch("sententia.storage.Storage")
-    def test_main_mcp_uses_top_10(self, mock_storage_cls, mock_index_cls, mock_llm_cls, mock_app_cls, tmp_path):
-        """main() passes top=10 to AskTool."""
-        mock_app = MagicMock()
-        mock_app_cls.return_value = mock_app
+        main([])
 
-        with (
-            patch("sententia.mcp.SearchTool"),
-            patch("sententia.mcp.AskTool") as mock_ask_tool,
-            patch("sententia.mcp.FilesTool"),
-        ):
-            main(
-                [
-                    str(tmp_path),
-                    "--llm-protocol",
-                    "ollama",
-                    "--llm-url",
-                    "http://localhost:11434",
-                    "--llm-model",
-                    "llama3",
-                    "--mcp",
-                ]
-            )
+        records = stderr_records(capsys)
+        starting = next(record for record in records if record["message"] == "service starting")
+        assert (starting["mode"], starting["host"], starting["port"]) == ("rest", "0.0.0.0", 9000)
+        assert (starting["llm_protocol"], starting["llm_model"], starting["refresh_interval"]) == (
+            "openai",
+            "gpt-4",
+            60,
+        )
+        assert "llm_token" not in starting
+        assert "sk-secret-value" not in json.dumps(records)
 
-            mock_ask_tool.assert_called_once_with(mock_index_cls.return_value, mock_llm_cls.return_value, top=10)
+    def test_main_command_line_overrides_the_environment(self, service, assembly, knowledge_base) -> None:
+        service(PORT="9000")
 
-    @patch("sententia.app.SententiaApp")
-    @patch("sententia.llm.OpenaiProvider")
-    @patch("sententia.index.Index")
-    @patch("sententia.storage.Storage")
-    def test_main_rest_uses_top_10(self, mock_storage_cls, mock_index_cls, mock_llm_cls, mock_app_cls, tmp_path):
-        """main() in REST mode passes top=10 to AskResource."""
-        mock_app = MagicMock()
-        mock_app_cls.return_value = mock_app
+        main(["--port", "9100"])
 
-        with (
-            patch("sententia.api.SearchResource"),
-            patch("sententia.api.AskResource") as mock_ask_resource,
-            patch("sententia.api.FilesResource"),
-        ):
-            main(
-                [
-                    str(tmp_path),
-                    "--llm-protocol",
-                    "ollama",
-                    "--llm-url",
-                    "http://localhost:11434",
-                    "--llm-model",
-                    "llama3",
-                ]
-            )
+        assert assembly["run"] == {"host": "0.0.0.0", "port": 9100}
 
-            mock_ask_resource.assert_called_once()
-            call_kwargs = mock_ask_resource.call_args
-            assert call_kwargs.kwargs.get("top", call_kwargs[1].get("top")) == 10
+    def test_main_directory_argument_overrides_the_setting(self, service, assembly, monkeypatch, tmp_path) -> None:
+        other = tmp_path / "other"
+        other.mkdir()
 
+        main([str(other), "--mcp"])
 
-class TestMainMcpMethodNames:
-    """Tests verifying main() uses correct method names."""
+        assert assembly["spies"]["storage"].call_args.args[0] == str(other)
+        assert len(assembly["container"].tools) == 3
 
-    @patch("sententia.app.SententiaApp")
-    @patch("sententia.llm.OpenaiProvider")
-    @patch("sententia.index.Index")
-    @patch("sententia.storage.Storage")
-    def test_main_mcp_calls_add_mcp_tool(self, mock_storage_cls, mock_index_cls, mock_llm_cls, mock_app_cls, tmp_path):
-        """main() calls add_mcp_tool (not add_tool)."""
-        mock_app = MagicMock()
-        mock_app_cls.return_value = mock_app
+    def test_main_closes_the_provider_after_the_server_stops(self, service, assembly, knowledge_base) -> None:
+        assembly["run_failure"] = SystemExit(3)
+        spies = assembly["spies"]
 
-        with (
-            patch("sententia.mcp.SearchTool"),
-            patch("sententia.mcp.AskTool"),
-            patch("sententia.mcp.FilesTool"),
-        ):
-            main(
-                [
-                    str(tmp_path),
-                    "--llm-protocol",
-                    "ollama",
-                    "--llm-url",
-                    "http://localhost:11434",
-                    "--llm-model",
-                    "llama3",
-                    "--mcp",
-                ]
-            )
+        with pytest.raises(SystemExit):
+            main([])
 
-            assert mock_app.add_mcp_tool.call_count == 3
-            mock_app.add_tool.assert_not_called()
+        provider = spies["rag"].call_args.args[1]
+        assert provider.client.is_closed
+
+    def test_main_warns_about_unknown_variables(self, service, assembly, knowledge_base, capsys) -> None:
+        service(FOO="1")
+
+        main([])
+
+        warnings = [record for record in stderr_records(capsys) if record["level"] == "WARNING"]
+        assert [(record["message"], record["variables"]) for record in warnings] == [
+            ("unknown settings variables", ["SENTENTIA_FOO"])
+        ]
+
+    def test_main_warns_when_the_version_is_unknown(
+        self, service, assembly, knowledge_base, capsys, monkeypatch
+    ) -> None:
+        def missing(name: str) -> str:
+            raise PackageNotFoundError(name)
+
+        monkeypatch.setattr("sententia.__main__.version", missing)
+
+        main([])
+
+        warnings = [record for record in stderr_records(capsys) if record["level"] == "WARNING"]
+        assert [record["message"] for record in warnings] == [
+            "version of the package is unknown; the server reports 0.0.0"
+        ]
+        assert assembly["container"].kwargs["server_info"].version == "0.0.0"
+
+    def test_main_reads_sys_argv_by_default(self, service, assembly, knowledge_base, monkeypatch) -> None:
+        monkeypatch.setattr(sys, "argv", ["sententia", "--port", "9200"])
+
+        main()
+
+        assert assembly["run"] == {"host": "0.0.0.0", "port": 9200}
+
+    def test_main_invalid_configuration_exits_one_without_traceback(self, tmp_path, capsys) -> None:
+        with pytest.raises(SystemExit) as info:
+            main([])
+
+        assert info.value.code == 1
+        err = capsys.readouterr().err
+        assert [line.split(":")[0] for line in err.strip().splitlines()] == list(REQUIRED)
+        assert all(line.endswith("required (not set by CLI, environment or .env)") for line in err.strip().splitlines())
+        assert "Traceback" not in err
+
+    def test_main_parser_mistake_exits_two(self, service, capsys) -> None:
+        with pytest.raises(SystemExit) as info:
+            main(["--nope"])
+
+        assert info.value.code == 2
+        assert "Traceback" not in capsys.readouterr().err
+
+    def test_main_model_cannot_be_loaded_names_the_model(self, service, restore_logging, capsys) -> None:
+        service(EMBEDDER_MODEL="missing/nope")
+
+        with pytest.raises(SystemExit) as info:
+            main([])
+
+        assert info.value.code == 1
+        lines = capsys.readouterr().err.strip().splitlines()
+        assert (
+            lines[-1]
+            == "embedding model 'missing/nope' cannot be loaded — check the name, the network access or the local path"
+        )
+        assert "Traceback" not in "\n".join(lines)
+
+    def test_main_server_start_failure_exits_one(self, service, assembly, knowledge_base, capsys) -> None:
+        assembly["run_failure"] = SystemExit(3)
+        capsys.readouterr()
+
+        with pytest.raises(SystemExit) as info:
+            main([])
+
+        assert info.value.code == 1
+        err = capsys.readouterr().err
+        assert "sententia: the server failed to start" in err
+        assert "Traceback" not in err
+
+    def test_main_unexpected_failure_exits_one(self, service, monkeypatch, restore_logging, capsys) -> None:
+        def explode(*args: object, **kwargs: object) -> None:
+            raise RuntimeError("cable pulled")
+
+        monkeypatch.setattr("sententia.storage.Storage", explode)
+
+        with pytest.raises(SystemExit) as info:
+            main([])
+
+        assert info.value.code == 1
+        lines = capsys.readouterr().err.strip().splitlines()
+
+        assert lines[-1] == "sententia: RuntimeError: cable pulled"
+        assert all(line.startswith("{") for line in lines[:-1])  # records of the log, not a raw traceback
+        assert json.loads(lines[-2])["message"] == "service failed to start"

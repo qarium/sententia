@@ -2,11 +2,60 @@
 
 ## Installation
 
+Sententia needs Python 3.11 or newer.
+
 Install Sententia and its dependencies:
 
 ```bash
 pip install sententia
 ```
+
+## Quick Start from .env
+
+The service starts without arguments when the required settings come from the environment or the
+`.env` file of the working directory:
+
+```bash
+# .env
+SENTENTIA_DATA_DIR=/path/to/markdown/docs
+SENTENTIA_LLM_PROTOCOL=openai
+SENTENTIA_LLM_URL=https://api.openai.com
+SENTENTIA_LLM_MODEL=gpt-4
+SENTENTIA_LLM_TOKEN=sk-...
+```
+
+```bash
+python -m sententia
+```
+
+Every argument on the command line remains available as an override — a value given there takes
+precedence over the env file, the environment and the defaults.
+
+## When the Start Fails
+
+A failure at the start is reported as one message on the error stream — never as a traceback —
+and the process ends with the exit code.
+
+An invalid configuration names every failure, one per line:
+
+```text
+SENTENTIA_DATA_DIR: required (not set by CLI, environment or .env)
+SENTENTIA_LLM_PROTOCOL: required (not set by CLI, environment or .env)
+SENTENTIA_LLM_URL: required (not set by CLI, environment or .env)
+SENTENTIA_LLM_MODEL: required (not set by CLI, environment or .env)
+```
+
+An embedding model that cannot be loaded is named by the model:
+
+```text
+embedding model 'missing/nope' cannot be loaded — check the name, the network access or the local path
+```
+
+Exit codes:
+
+- `2` — a mistake on the command line, as the argument parser reports it;
+- `1` — any other failure at the start: an invalid configuration, an index that cannot be built,
+  a server that cannot start.
 
 ## Run with OpenAI
 

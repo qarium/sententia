@@ -10,87 +10,222 @@ Usages:
   faiss: .goga/usages/cooks/faiss.md
   sentence_transformers: .goga/usages/cooks/sentence_transformers.md
   text_splitting: .goga/usages/cooks/text_splitting.md
+  pydantic: .goga/usages/cooks/pydantic.md
+  logging: .goga/usages/cooks/logging.md
 
 Annotations: |
-  This cell provides Markdown file indexing and semantic fragment retrieval.
-  It supports two operational modes:
-  - Persistent: when index_path is set, the index is persisted to and loaded from disk.
-  - In-memory: when index_path is None, the index is rebuilt on every instantiation and never persisted.
+  Use `conventions` for code writing rules and testing.
 
-  Apply `conventions` for coding and testing standards.
-  Apply the `faiss` practice for vector store operations.
-  Apply the `sentence_transformers` practice for embedding generation.
-  Apply the `text_splitting` practice for text chunking.
+  This cell keeps the index in use actual: it builds the index from the files of the knowledge base, decides whether a persisted one may be used, replaces it while requests are served, and saves it in one file.
+  The index in use is never modified. A rebuild makes a new index, and the new one replaces the old in a single step — a request works with either the previous or the new index, never with a mixture.
+  The identity of an index is the content of the files it was built from, the settings it was built with, and the version of the format and of the cleaning of the text. An index is stale when its identity no longer matches the knowledge base.
+  The service fails fast at the start and keeps running afterwards: a failure at the start stops the service with a clear error; a failure while the service runs is logged, and the index in use stays available.
 
   Indexing pipeline:
-  1. Retrieve files via `reading`.
-  2. Perform Markdown sanitization on raw content.
-  3. Split sanitized text into overlapping chunks.
-  4. Generate embeddings and normalize all vectors.
-  5. Insert normalized vectors into FAISS IndexFlatIP.
+  1. Take the files of the knowledge base and the bytes of each one
+  2. Clean the text of the Markdown markup — the fence lines of code blocks go, and their content stays when the setting asks for it
+  3. Split the cleaned text into overlapping chunks
+  4. Put the passage prefix before every chunk
+  5. Embed the chunks and normalize the vectors
+  6. Collect the vectors in one vector index
+
+  Rules of a build:
+  - A file that cannot be read or decoded is skipped; one warning names the file and the reason
+  - The embedding model serves one request at a time: a build embeds the chunks batch by batch and gives the model free between the batches
+  - A build that replaces a non-empty index with an empty one is reported as a warning
+
+  Apply `reading` for the files of the knowledge base.
+  Apply `faiss` for the vector index and the single file it lives in.
+  Apply `sentence_transformers` for the embedding model and the prefixes.
+  Apply `text_splitting` for the chunks.
+  Apply `pydantic` for the settings model.
+  Apply `logging` for the records of the cell.
 
 ---
 
-"Index(storage: Storage, index_path: str | None = None, default_top: int = 10)":
+"IndexSettings()":
+  location: settings.py
+  annotations: |
+    Parameters of indexing. Together with the content of the files they form the identity of an index — a changed parameter means a new index.
+
+    Requirements:
+    - The chunk size is greater than zero; the overlap is not negative and less than the chunk size
+    - Settings that break these rules are rejected when they are created
+    - The defaults are the parameters of the service: the model intfloat/multilingual-e5-base, chunks of 600 characters with an overlap of 60, the prefixes passage: and query:, code blocks indexed
+
+    Apply `pydantic` for the model.
+  properties:
+    "embedder_model -> str": |
+      Name of the embedding model on the Hugging Face Hub, or a local path.
+    "chunk_size -> int": |
+      Number of characters of a chunk.
+    "chunk_overlap -> int": |
+      Number of characters two neighbouring chunks share.
+    "passage_prefix -> str": |
+      Text put before every indexed chunk.
+    "query_prefix -> str": |
+      Text put before every query.
+    "index_code_blocks -> bool": |
+      Whether the content of fenced code blocks stays in the indexed text.
+
+"Index(storage: Storage, index_path: str | None = None, default_top: int = 10, settings: IndexSettings | None = None)":
   location: indexer.py
   annotations: |
-    Markdown file indexer with semantic search capabilities.
-    Operates in two modes:
-    - Persistent (index_path provided): checks for an existing index on disk.
-      If the file exists, restores it via load. Otherwise, builds the index from `storage` and persists via save.
-    - In-memory (index_path is None): builds the index from `storage` on every instantiation. The index resides solely in memory.
-      In this mode, save and load must fail with ValueError.
+    Index of the knowledge base with semantic search — kept actual while the service runs.
 
-    `storage`: a `Storage` instance providing access to Markdown files.
-    index_path: filesystem path for the FAISS index file and associated source metadata. When None, activates in-memory mode.
-      Passing an empty string is invalid and raises ValueError.
-    default_top: default number of search results returned by search.
+    `storage`: access to the files of the knowledge base.
+    `index_path`: file of the persisted index. None — the index lives in memory and is never saved. An empty value is rejected with ValueError.
+    `default_top`: number of results of a search that does not set one.
+    `settings`: parameters of indexing. None — the default settings.
 
-    The embedding model is an implementation detail. Chunks are prefixed with "passage: " and queries with "query: "
-    as required by the E5 model.
+    Two modes:
+    - Persistent — `index_path` is set: the index is saved to and loaded from one file
+    - In memory — `index_path` is None: the index is built on creation and never saved
 
-    Apply the `reading` practice for file access.
+    Algorithm:
+    1. Load the embedding model; when it cannot be loaded, fail with `IndexBuildError` that names the model
+    2. Take the persisted index when its file exists, is complete and has the current format; otherwise there is nothing to keep
+    3. Compare what is taken with the knowledge base and the settings, and record the result as the first check
+    4. When nothing usable is taken, or what is taken does not match: build a new index
+    5. Decide over the new index by what the knowledge base did meanwhile:
+       - unchanged — publish it and, in persistent mode, save it
+       - changed — publish it as stale when there was nothing to keep; otherwise keep what was taken and stay stale
+    6. Record the outcome — built, loaded or rebuilt — with the number of files and chunks and the duration
+
+    Failure at the start:
+    - No usable index and the first build fails: stop with `IndexBuildError`
+    - A usable but stale index is taken and the build fails: start on it, stale, and log the failure at ERROR
+    - A save that fails does not stop the start: the index in use stays, the failure is logged at ERROR and the health report of the index shows it
+
+    Requirements:
+    - A file of an earlier format is not read; the index is built anew
+    - A metadata file of an earlier version found next to the index file is ignored and reported at INFO
+
+    Apply `sentence_transformers` for loading the model.
+    Apply `faiss` for taking a persisted index.
   methods:
-    "index_directory() -> index_info:dict": |
-      Build a vector index from all files provided by `Storage`.
+    "index_directory() -> index_info:dict[str, int]": |
+      Build the index anew from the files of the knowledge base and publish it — without saving.
 
-      Pipeline:
-      1. Enumerate files and read each file's content.
-      2. Perform Markdown sanitization (strip code blocks, images, links, headings).
-      3. Split the sanitized text into overlapping chunks.
-      4. Prepend the "passage: " prefix to every chunk (E5 model requirement).
-      5. Generate embeddings and normalize the resulting vectors.
-      6. Instantiate a FAISS IndexFlatIP and insert the normalized vectors.
+      `index_info`: the keys "files", "chunks" and "dimensions" — how many files were indexed, how many chunks the index holds and how many dimensions a vector has.
 
-      `index_info`: dict {"files": int, "chunks": int, "dimensions": int} reporting
-      the number of indexed files, total chunks, and embedding dimensionality.
+      Algorithm:
+      1. Take the files of the knowledge base and the bytes of each one
+      2. Go through the indexing pipeline
+      3. Compare the knowledge base with what was taken in step 1
+      4. Publish the new index; when the knowledge base changed meanwhile, publish it as stale
 
-      When no files are present, create an empty index whose dimensionality is derived from a probe embedding.
+      Requirements:
+      - An empty knowledge base gives an empty index whose dimensions come from one probe embedding
+      - The index is not saved; in persistent mode the next check or the host saves it
+      - Like a refresh, it waits for a rebuild in course to end: rebuilds never run in parallel
 
-    "search(query: str, top: int | None = None) -> results:list": |
-      Encode the query and retrieve the top-N most relevant chunks from FAISS.
-      Falls back to default_top when `top` is omitted.
+    "search(query: str, top: int | None = None) -> results:list[dict[str, Any]]": |
+      Find the chunks of the index in use that match a query.
 
-      `query`: search query text. Encoded with the "query: " prefix.
-      `top`: number of results to return.
+      `query`: text of the search as the caller gives it; the index puts the query prefix before it.
+      `top`: number of results. None — the default number of results of the index.
+      `results`: the nearest chunks whatever their score, sorted by score from the highest; each with the keys "text", "source" and "score".
 
-      `results`: list of dicts {"text": str, "source": str, "score": float},
-                 sorted by relevance score in descending order.
+      Algorithm:
+      1. Embed the query and normalize its vector
+      2. Take the nearest chunks of the index in use
+      3. Report the best score at DEBUG
 
-    "save() -> void:none": |
-      Persist the FAISS index and associated metadata to disk at index_path.
-      Constraint: must fail with ValueError when index_path is None (in-memory mode).
+      Requirements:
+      - A search during a rebuild is served from the index in use and never fails
+      - Results are not filtered by score: an empty result means an empty index
+
+      Apply `sentence_transformers` for the query prefix and the embedding of the query.
+      Apply `faiss` for the search.
+
+    "save() -> void:None": |
+      Save the index in use to its file.
+
+      Algorithm:
+      1. Write the complete index to a temporary file in the same directory
+      2. Move it into place in one step, so that the file on disk is always the previous complete index or the new one
+      3. Record that the index is saved
+
+      Requirements:
+      - Raises ValueError in the in-memory mode
+      - One ZIP archive file holds everything, with three entries: manifest.json — the version of the format, the identity, the number of dimensions —, chunks.json and vectors.bin
+      - A save that fails raises the error, is logged at ERROR and leaves the index in use untouched; the health report of the index shows the failure until a save succeeds
+      - The file belongs to one process
+
+      Apply `faiss` for the vectors in the file.
 
     "load() -> loaded:bool": |
-      Restore the FAISS index and metadata from disk at index_path.
-      Constraint: must fail with ValueError when index_path is None (in-memory mode).
+      Take the persisted index from its file as the index in use.
 
-      `loaded`: True on successful restore, False when the file is missing
-                or the format is corrupted.
+      `loaded`: True when the file was taken; False when the file is missing, incomplete, damaged or of another format — then the index in use does not change.
+
+      Requirements:
+      - Raises ValueError in the in-memory mode
+      - Afterwards the index reports its staleness truthfully
+
+      Apply `faiss` for taking a persisted index.
+
+    "is_stale() -> stale:bool": |
+      Tell whether the index in use still matches the knowledge base.
+
+      `stale`: True when the content of the files or the settings differ from what the index was built from.
+
+      Algorithm:
+      1. Read the files of the knowledge base and compute what identifies their content
+      2. Compare it, and the settings, with the identity of the index in use
+      3. Record the result and the time of the check
+
+      Requirements:
+      - Every call compares afresh and records its result, whoever makes it
+      - The recorded result is what the health report of the index shows
+      - The check never waits for a rebuild
+      - A file that cannot be read during the check is left out of the comparison and does not stop the check; the check writes no record for it — the warning belongs to the build that follows
+
+    "refresh() -> rebuilt:bool": |
+      Bring the index in use up to date with the knowledge base.
+
+      `rebuilt`: True when the index was rebuilt, published and — in persistent mode — saved; False when there was nothing to do or a rebuild was discarded.
+
+      Algorithm:
+      1. Wait for another refresh in course to finish
+      2. Check whether the index in use is stale; record the result for the health report and at INFO
+      3. When it is not stale: in persistent mode save it when it is not saved yet, and report False
+      4. Otherwise build a new index
+      5. When the knowledge base changed during the build: discard the new index, keep the one in use, stay stale and report False
+      6. Publish the new index
+      7. In persistent mode save it
+      8. Report True
+
+      Requirements:
+      - Rebuilds never run in parallel
+      - A failure of the build is logged at ERROR and raised; the index in use stays untouched
+      - A failure of the save is logged at ERROR and raised after the new index is published
+      - A discarded rebuild is a normal outcome, reported as a warning
+      - A request is served from the index in use during the whole refresh
+
+    "health() -> report:dict[str, Any]": |
+      Facts of the index for a health report.
+
+      `report`: the keys "status", "last_save_error", "chunks", "stale" and "checked_at" — whether the index is OK or degraded, the text of the last failed save or None, the number of chunks of the index in use, whether it is stale, and the time of the last check in UTC in the ISO 8601 form.
+
+      Requirements:
+      - Never waits for a rebuild
+      - The state is degraded from a failed save until a save succeeds
+
+"IndexBuildError(message: str)":
+  location: errors.py
+  annotations: |
+    Error of the start of the index: the embedding model cannot be loaded, or the first index cannot be built.
+
+    `message`: what failed, in a text for the operator; when the model is concerned, the text names the model.
+  properties:
+    "message -> str": |
+      Text of the error. It mirrors the constructor parameter.
 
 ---
 
 Author: Goga
 CreatedAt: 07/05/26
 Description: |
-  Markdown file indexing and semantic search powered by FAISS + Sentence-Transformers.
+  Index of the knowledge base.

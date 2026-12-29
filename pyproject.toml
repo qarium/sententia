@@ -7,13 +7,12 @@ name = "sententia"
 dynamic = ["version"]
 description = "FastAPI-based search and RAG engine for local Markdown files powered by FAISS and multilingual E5 embeddings"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = {text = "MIT"}
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -24,11 +23,12 @@ dependencies = [
     "sentence-transformers>=2.0",
     "httpx>=0.24",
     "fastapi>=0.100",
-    "uvicorn>=0.20",
-    "pydantic>=2.0",
-    "pydantic-settings>=2.0",
+    "uvicorn>=0.31.1",
+    "pydantic>=2.12",
+    "pydantic-settings>=2.7",
+    "python-dotenv>=1.0.1",
     "numpy>=1.24",
-    "mcp>=1.27.0",
+    "mcp>=2.4.0,<3",
 ]
 
 [project.scripts]
@@ -54,7 +54,7 @@ include = ["sententia*"]
 #sententia = []
 
 [tool.ruff]
-target-version = "py310"
+target-version = "py311"
 line-length = 120
 src = ["sententia"]
 
@@ -80,7 +80,6 @@ select = [
 ]
 
 ignore = [
-    "UP045", # `X | None` — not compatible with Python 3.10 dataclass fields, use `typing.Optional`
 ]
 
 [tool.ruff.lint.mccabe]

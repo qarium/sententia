@@ -1,71 +1,71 @@
 from __future__ import annotations
 
-from unittest.mock import MagicMock
-
-from sententia.api.search import (
-    SearchRequest,
-    SearchResource,
-    SearchResponse,
-    SearchResultItem,
-)
+from sententia.api.search import SearchRequest, SearchResource
 from sententia.endpoints import RESTResource
 
 
-class TestSearchContract:
-    def test_search_request_importable(self):
-        assert SearchRequest is not None
+class TestSearchResourceContract:
+    """Tests of the module under test."""
 
-    def test_search_result_item_importable(self):
-        assert SearchResultItem is not None
+    def test_search_resource_is_a_rest_resource_at_search(self, index) -> None:
+        resource = SearchResource(index)
 
-    def test_search_response_importable(self):
-        assert SearchResponse is not None
-
-    def test_search_resource_importable(self):
-        assert SearchResource is not None
-
-    def test_search_resource_is_restresource_subclass(self):
-        assert issubclass(SearchResource, RESTResource)
-
-    def test_search_resource_has_post_method(self):
-        assert hasattr(SearchResource, "post")
-
-    def test_search_resource_url_rule(self):
-        mock_index = MagicMock()
-        resource = SearchResource(index=mock_index)
+        assert isinstance(resource, RESTResource)
         assert resource.url_rule == "/search"
 
 
-class TestSearchResourceLogic:
-    def test_search_resource_post_returns_results(self):
-        mock_index = MagicMock()
-        mock_index.search.return_value = [
-            {"text": "auth guide", "source": "auth.md", "score": 0.95},
-        ]
-        resource = SearchResource(index=mock_index)
-        request = SearchRequest(query="auth", top=5)
-        response = resource.post(request)
+class TestSearchResource:
+    """Tests of the module under test."""
 
-        assert isinstance(response, SearchResponse)
-        assert len(response.results) == 1
-        assert response.results[0].text == "auth guide"
-        assert response.results[0].source == "auth.md"
-        assert response.results[0].score == 0.95
-        mock_index.search.assert_called_once_with("auth", 5)
+    def test_search_resource_post_returns_the_results(self, index) -> None:
+        resource = SearchResource(index)
 
-    def test_search_resource_post_empty_results(self):
-        mock_index = MagicMock()
-        mock_index.search.return_value = []
-        resource = SearchResource(index=mock_index)
-        request = SearchRequest(query="nonexistent")
-        response = resource.post(request)
+        response = resource.post(SearchRequest(query="authorization", top=1))
+
+        assert response.model_dump() == {
+            "results": [
+                {
+                    "text": "Auth\n\nAuthorization uses OAuth two.",
+                    "source": "auth.md",
+                    "score": response.results[0].score,
+                }
+            ]
+        }
+        assert response.results[0].score > 0.7
+
+    def test_search_resource_passes_the_query_as_it_is(self, index, fake_embedder) -> None:
+        fake_embedder.batches.clear()
+
+        SearchResource(index).post(SearchRequest(query="authorization"))
+
+        assert fake_embedder.batches == [["query: authorization"]]
+
+    def test_search_resource_writes_the_request_records(self, index, request_log) -> None:
+        resource = SearchResource(index)
+
+        response = resource.post(SearchRequest(query="authorization", top=1))
+
+        completed, details = request_log()
+        assert completed[:2] == ("INFO", "request completed")
+        assert completed[2] == {"operation": "search", "top": 1, "results": 1}
+        assert details[:2] == ("DEBUG", "request details")
+        assert details[2] == {
+            "operation": "search",
+            "query": "authorization",
+            "best_score": response.results[0].score,
+            "response": response.model_dump(mode="json"),
+        }
+
+    def test_search_resource_without_results_writes_a_record_without_score(self, tmp_path, request_log) -> None:
+        from sententia.index import Index  # noqa: PLC0415
+        from sententia.storage import Storage  # noqa: PLC0415
+
+        resource = SearchResource(Index(Storage(str(tmp_path))))
+
+        response = resource.post(SearchRequest(query="anything"))
 
         assert response.results == []
-
-    def test_search_request_default_top(self):
-        request = SearchRequest()
-        assert request.top == 10
-
-    def test_search_request_default_query(self):
-        request = SearchRequest()
-        assert request.query == ""
+        completed, (level, message, fields) = request_log()
+        assert completed[2] == {"operation": "search", "top": 10, "results": 0}
+        assert (level, message) == ("DEBUG", "request details")
+        assert fields == {"operation": "search", "query": "anything", "response": {"results": []}}

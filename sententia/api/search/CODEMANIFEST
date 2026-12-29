@@ -7,6 +7,11 @@ Imports:
     Usages:
       - searching
     From: sententia/index
+  - Types:
+      - log_request
+    Usages:
+      - request_records
+    From: sententia/observability
 
 Usages:
   conventions: .goga/usages/conventions.md
@@ -14,74 +19,89 @@ Usages:
   hexagonal: .goga/usages/cooks/hexagonal.md
 
 Annotations: |
-  Adapter for POST /search — retrieves relevant documents.
+  Use `conventions` for code writing rules and testing.
 
-  Apply `conventions` for coding and testing standards.
-  Apply `pydantic` to define request and response data models.
-  Apply `hexagonal` to clarify the adapter role within the architecture.
-  Apply `searching` to perform search and interpret result format.
+  This cell is the REST adapter of the search: it translates POST /search into a search of the index and the result into the response of the protocol.
+  The cell holds no business logic — it routes, converts data and writes the record of the request.
+  Apply `pydantic` for the request and response models and for the conversion of the data.
+  Apply `hexagonal` for the role of an adapter at the boundary of the protocol.
+  Apply `searching` for the search and the form of its results.
+  Apply `request_records` for the record of a request.
 
 ---
 
 "SearchRequest()":
   location: models.py
   annotations: |
-    Request model for POST /search endpoint.
-    Implement using `pydantic`.
+    Request model of POST /search.
+
+    Apply `pydantic` for the model.
   properties:
-    query -> str: |
-      Search query text. Defaults to an empty string.
-    top -> int: |
-      Maximum number of results to return. Defaults to 10.
+    "query -> str": |
+      Text of the search.
+    "top -> int": |
+      Maximum number of results; from 1 to 100.
 
 "SearchResultItem()":
   location: models.py
   annotations: |
-    Single search result item model.
-    Implement using `pydantic`.
+    One result of a search.
+
+    Apply `pydantic` for the model.
   properties:
-    text -> str: |
-      Document text fragment. Defaults to an empty string.
-    source -> str: |
-      Source file path. Defaults to an empty string.
-    score -> float: |
-      Relevance score. Defaults to 0.0.
+    "text -> str": |
+      Text of the chunk.
+    "source -> str": |
+      Path of the file the chunk comes from.
+    "score -> float": |
+      Relevance score — the cosine similarity.
 
 "SearchResponse()":
   location: models.py
   annotations: |
-    Response model for POST /search endpoint.
-    Implement using `pydantic`.
+    Response model of POST /search.
+
+    Apply `pydantic` for the model.
   properties:
-    results -> list: |
-      List of `SearchResultItem`. Defaults to an empty list.
+    "results -> list[SearchResultItem]": |
+      The results of the search, sorted by score from the highest.
 
 "RESTResource::SearchResource(index: Index)":
   location: search.py
   annotations: |
-    REST resource for POST /search — retrieves relevant documents.
+    REST resource of the search — POST /search.
 
-    `index`: an `Index` instance.
+    `index`: the index the search runs on.
 
-    Apply `searching` to perform search and interpret result format.
-    Apply `pydantic` for data conversion.
-    Apply `hexagonal` to understand the adapter's architectural role.
+    Apply `hexagonal` for the role of the resource.
+    Apply `searching` for the search.
   properties:
-    url_rule -> str: |
+    "url_rule -> str": |
       "/search"
   methods:
     "post(request: SearchRequest) -> response:SearchResponse": |
-      Handle POST /search requests.
+      Handle a search request.
 
-      `request`: pydantic request model with query and top fields.
-      `response`: pydantic response model containing the result list.
+      `request`: the query and the number of results.
+      `response`: the results of the search.
 
-      Apply `searching` to execute search.
-      Apply `pydantic` for data conversion.
+      Algorithm:
+      1. Note the start of the request
+      2. Search the index with the query and the number of the request
+      3. Convert the results into the response model
+      4. Write the record of the request with `log_request`
+
+      Requirements:
+      - The query text is passed to the index as it is
+      - The record carries the number of results asked for, the number found and the best score
+
+      Apply `searching` for the search.
+      Apply `pydantic` for the conversion.
+      Apply `request_records` for the record.
 
 ---
 
 Author: Goga
 CreatedAt: 16/05/26
 Description: |
-  Search API adapter — POST /search.
+  REST adapter of the search.

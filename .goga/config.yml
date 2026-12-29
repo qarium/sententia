@@ -1,17 +1,27 @@
 language: python
+image: sententia:latest
+dockerfile: .goga/Dockerfile
+
+.base-ref: &base-ref 0.0.x
 
 build:
-  image: qarium/goga:latest
-  task_executor:
-    agent: claude
-    env:
-      ANTHROPIC_DEFAULT_HAIKU_MODEL: "glm-4.7"
-      ANTHROPIC_DEFAULT_SONNET_MODEL: "glm-5-turbo"
-      ANTHROPIC_DEFAULT_OPUS_MODEL: "glm-5.1"
-      ANTHROPIC_BASE_URL: "https://api.z.ai/api/anthropic"
+  review:
+    max_iterations: 5
+
+topics:
+  base_ref: *base-ref
+
+lint:
+  ignore:
+    - build/
+    - .venv/
+
+tools:
+  basic-build: latest
+  autonomous: latest
 
 codemanifest:
   usages:
     conventions: .goga/usages/conventions.md
   annotations: |
-    Apply `conventions` for coding and testing standards.
+    Use `conventions` for code writing rules and testing.

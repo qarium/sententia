@@ -16,7 +16,7 @@ Code in this repository MUST prioritize:
 
 ## Constraints
 
-- Compatible with Python 3.10 and above only
+- Compatible with Python 3.11 and above only
 - Use `pyproject.toml` for configuration
 - Execute all code within a virtualenv environment — create it if missing
 
@@ -52,7 +52,7 @@ RULES:
 
 RULES:
 1. Use `logging` as the default logging library
-2. Use `structlog` when structured logging is required across the service
+2. Use standard `logging` with the project's JSON formatter when structured logging is required across the service (see `.goga/usages/cooks/logging.md`)
 3. Use `loguru` only in single-file CLI utilities with a single entry point
 
 ```python
@@ -157,8 +157,6 @@ All public functions, methods, and classes **MUST** have docstrings. Format — 
 def function_name(param1: str, param2: int = 0) -> bool:
     """Brief description of the function.
 
-    Detailed description when necessary.
-
     Args:
         param1: Description of the first parameter.
         param2: Description of the second parameter.
@@ -172,7 +170,10 @@ def function_name(param1: str, param2: int = 0) -> bool:
 ```
 
 Docstring rules:
+
 - The first line is required, starts with a capital letter, ends with a period
+- Keep comments brief — one point per comment
+- Use professional technical language and be concise
 - Include `Args` section when the function accepts parameters
 - Include `Returns` section when the function returns a value
 - Include `Raises` section when the function raises exceptions beyond built-in types
@@ -187,7 +188,7 @@ All third-party libraries **MUST** be added to `pyproject.toml`. Specify a minim
 
 ## Constraints
 
-- Test code must be compatible with Python 3.10 and above
+- Test code must be compatible with Python 3.11 and above
 
 ## Tools
 
@@ -261,7 +262,7 @@ All test libraries **MUST** be added to `pyproject.toml` in the `[project.option
 
 # Validation Commands
 
-All commands must run in a virtualenv environment. Python 3.10+ compatibility required.
+All commands must run in a virtualenv environment. Python 3.11+ compatibility required.
 
 | Purpose                  | Command                                   |
 |--------------------------|-------------------------------------------|

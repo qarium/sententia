@@ -2,37 +2,49 @@
 
 ## Purpose
 
-`AskResource` — REST adapter for the RAG pipeline (POST /ask).
-Accepts an `AskRequest` with the query, delegates to `rag.ask()`, returns an `AskResponse` with the answer and sources.
+`AskResource` is the REST adapter of the question answering (POST /ask). It takes an `AskRequest`, delegates the
+question to a RAG pipeline and returns an `AskResponse`.
 
 ## Usage
 
-Instantiate with an `Index` and an LLM provider, then call `post()`:
-
 ```python
-from sententia.api.ask import AskResource, AskRequest, AskResponse
-from sententia.llm import OpenaiProvider
+from sententia.api.ask import AskRequest, AskResource, AskResponse
+from sententia.rag import RagPipeline
 
-resource = AskResource(index=index, llm_provider=OpenaiProvider(url="...", model="llama3"))
+resource = AskResource(rag=RagPipeline(index=index, llm_provider=provider))
 response = resource.post(AskRequest(query="как настроить авторизацию?"))
-print(response.answer)   # "Configure OAuth2..."
-print(response.sources)  # ["auth.md"]
+print(response.answer)
+print(response.sources)
 
-# Override default top
+# Override the number of context chunks
 response = resource.post(AskRequest(query="как настроить авторизацию?", top=5))
 ```
 
 ## Constructor Parameters
 
-- `index: Index` — search index instance
-- `llm_provider: OpenaiProvider | AnthropicProvider` — LLM provider backend
-- `top: int = 10` — default number of search results (applied when the request omits `top`)
+- `rag: RagPipeline` — the pipeline that answers. It holds the index, the LLM, the prompt template, the no-data text
+  and the default number of context chunks.
 
 ## AskRequest Parameters
 
-- `query: str` — question text (defaults to empty string)
-- `top: int | None` — number of context chunks. Falls back to the constructor default when `None`
+- `query: str` — the question (defaults to an empty string)
+- `top: int | None` — number of context chunks; `None` — the number the pipeline is configured with
+
+## AskResponse Parameters
+
+- `answer: str` — the answer, or the no-data text when the knowledge base has no data
+- `sources: list[str]` — paths of the files the answer is based on; empty when there is no data
 
 ## Error Handling
 
-Raises `HTTPException(502)` on `LLMProviderError`.
+| Situation                  | Result                                                                |
+|----------------------------|-----------------------------------------------------------------------|
+| The knowledge base has no data | 200 — the no-data text and an empty list of sources; the LLM is not called |
+| The LLM is unavailable     | 502 — the `LLMProviderError` of the pipeline                          |
+
+Every request writes one record at INFO with the operation `ask`, the number of context chunks asked for, the number of
+sources, the duration and — for a failed request — the name of the failure. The question text appears at DEBUG only.
+
+## Rules
+
+- The resource holds no business logic: it converts the request, calls the pipeline and converts the result.

@@ -1,73 +1,51 @@
 from __future__ import annotations
 
-from unittest.mock import MagicMock
-
 import pytest
-from sententia.endpoints import MCPTool
+from sententia.endpoints import MCPTool, ToolHints
 from sententia.mcp.search import SearchTool, SearchToolResult
 
 
-class TestSearchContract:
-    def test_search_tool_result_importable(self):
-        assert SearchToolResult is not None
+class TestSearchToolContract:
+    """Tests of the module under test."""
 
-    def test_search_tool_importable(self):
-        assert SearchTool is not None
+    def test_search_tool_metadata(self) -> None:
+        tool = SearchTool(None)
 
-    def test_search_tool_is_mcptool_subclass(self):
-        assert issubclass(SearchTool, MCPTool)
-
-    def test_search_tool_properties(self):
-        mock_index = MagicMock()
-        tool = SearchTool(index=mock_index)
+        assert isinstance(tool, MCPTool)
         assert tool.name == "search"
+        assert tool.title == "search"
         assert tool.description == "Search for relevant documents in the knowledge base"
+        assert tool.annotations == ToolHints()
 
 
-class TestSearchLogic:
-    def test_search_tool_execute_returns_results(self):
-        mock_index = MagicMock()
-        mock_index.search.return_value = [
-            {"text": "auth content", "source": "docs/auth.md", "score": 0.95},
-        ]
-        tool = SearchTool(index=mock_index)
-        results = tool.execute(query="как настроить авторизацию")
+class TestSearchTool:
+    """Tests of the module under test."""
 
-        mock_index.search.assert_called_once_with("как настроить авторизацию", 10)
-        assert len(results) == 1
-        assert isinstance(results[0], SearchToolResult)
-        assert results[0].text == "auth content"
-        assert results[0].source == "docs/auth.md"
-        assert results[0].score == 0.95
+    def test_search_tool_execute_returns_the_results(self, index) -> None:
+        results = SearchTool(index).execute("authorization", 1)
 
-    def test_search_tool_execute_empty_results(self):
-        mock_index = MagicMock()
-        mock_index.search.return_value = []
-        tool = SearchTool(index=mock_index)
-        results = tool.execute(query="nonexistent")
+        assert [type(result) for result in results] == [SearchToolResult]
+        assert results[0].source == "auth.md"
+        assert results[0].text == "Auth\n\nAuthorization uses OAuth two."
+        assert results[0].score > 0.7
 
-        assert results == []
+    def test_search_tool_uses_top_ten_by_default(self, index) -> None:
+        assert len(SearchTool(index).execute("authorization")) == 2
 
-    def test_search_tool_default_top(self):
-        mock_index = MagicMock()
-        mock_index.search.return_value = []
-        tool = SearchTool(index=mock_index)
-        tool.execute(query="test")
+    @pytest.mark.parametrize("top", [0, -1])
+    def test_search_tool_top_below_one_gives_no_results(self, index, top) -> None:
+        assert SearchTool(index).execute("authorization", top) == []
 
-        mock_index.search.assert_called_once_with("test", 10)
+    def test_search_tool_writes_the_request_records(self, index, request_log) -> None:
+        results = SearchTool(index).execute("authorization", 1)
 
-    def test_search_tool_execute_custom_top(self):
-        mock_index = MagicMock()
-        mock_index.search.return_value = []
-        tool = SearchTool(index=mock_index)
-        tool.execute(query="test", top=3)
-
-        mock_index.search.assert_called_once_with("test", 3)
-
-    def test_search_tool_execute_propagates_error(self):
-        mock_index = MagicMock()
-        mock_index.search.side_effect = RuntimeError("index corrupted")
-        tool = SearchTool(index=mock_index)
-
-        with pytest.raises(RuntimeError, match="index corrupted"):
-            tool.execute(query="test")
+        completed, details = request_log()
+        assert completed[:2] == ("INFO", "request completed")
+        assert completed[2] == {"operation": "search", "top": 1, "results": 1}
+        assert details[:2] == ("DEBUG", "request details")
+        assert details[2] == {
+            "operation": "search",
+            "query": "authorization",
+            "best_score": results[0].score,
+            "response": [result.model_dump(mode="json") for result in results],
+        }

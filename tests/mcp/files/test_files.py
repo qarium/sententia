@@ -1,64 +1,81 @@
 from __future__ import annotations
 
-from unittest.mock import MagicMock
-
 import pytest
-from sententia.endpoints import MCPTool
+from sententia.endpoints import MCPTool, ToolHints
 from sententia.mcp.files import FilesTool, FilesToolResult
+from sententia.storage import Storage
 
 
-class TestFilesContract:
-    def test_files_tool_result_importable(self):
-        assert FilesToolResult is not None
+@pytest.fixture
+def tool(knowledge_base, tmp_path) -> FilesTool:
+    (tmp_path / "broken.md").write_bytes(b"\xff\xfe not text")
+    locked = tmp_path / "locked.md"
+    locked.write_text("# Locked", encoding="utf-8")
+    locked.chmod(0o000)
+    return FilesTool(Storage(str(tmp_path)))
 
-    def test_files_tool_importable(self):
-        assert FilesTool is not None
 
-    def test_files_tool_is_mcptool_subclass(self):
-        assert issubclass(FilesTool, MCPTool)
+@pytest.fixture
+def unlock(tmp_path):
+    yield
+    (tmp_path / "locked.md").chmod(0o644)
 
-    def test_files_tool_properties(self):
-        mock_storage = MagicMock()
-        tool = FilesTool(storage=mock_storage)
+
+class TestFilesToolContract:
+    """Tests of the module under test."""
+
+    def test_files_tool_metadata(self) -> None:
+        tool = FilesTool(None)
+
+        assert isinstance(tool, MCPTool)
         assert tool.name == "files"
+        assert tool.title == "files"
         assert tool.description == "Read file content by path"
+        assert tool.annotations == ToolHints()
 
 
-class TestFilesLogic:
-    def test_files_tool_execute_returns_result(self):
-        mock_storage = MagicMock()
-        mock_storage.read_file.return_value = {
-            "text": "# Auth Guide",
-            "source": "docs/auth.md",
-        }
-        tool = FilesTool(storage=mock_storage)
-        result = tool.execute(path="docs/auth.md")
+@pytest.mark.parametrize(
+    ("path", "error", "name", "text"),
+    [
+        ("missing.md", FileNotFoundError, "not_found", "File not found: missing.md"),
+        ("broken.md", UnicodeDecodeError, "not_found", "File not found: broken.md"),
+        ("locked.md", PermissionError, "access_denied", "Access denied: locked.md"),
+    ],
+)
+def test_files_tool_raises_the_error_of_the_storage_after_the_record(  # noqa: PLR0913, PLR0917
+    tool, unlock, request_log, path, error, name, text
+) -> None:
+    with pytest.raises(error) as info:
+        tool.execute(path)
 
-        mock_storage.read_file.assert_called_once_with("docs/auth.md")
-        assert isinstance(result, FilesToolResult)
-        assert result.text == "# Auth Guide"
-        assert result.source == "docs/auth.md"
+    assert tool.expected_failure(info.value) == text
+    ((level, message, fields),) = request_log()
+    assert (level, message) == ("INFO", "request failed")
+    assert fields == {"operation": "files", "path": path, "results": 0, "error": name}
 
-    def test_files_tool_execute_not_found(self):
-        mock_storage = MagicMock()
-        mock_storage.read_file.side_effect = FileNotFoundError("not found")
-        tool = FilesTool(storage=mock_storage)
 
+class TestFilesTool:
+    """Tests of the module under test."""
+
+    def test_files_tool_execute_returns_the_content(self, tool, request_log) -> None:
+        result = tool.execute("docs/setup.md")
+
+        assert result == FilesToolResult(text="# Setup\n\nInstall the service with pip.", source="docs/setup.md")
+        completed, details = request_log()
+        assert completed[:2] == ("INFO", "request completed")
+        assert completed[2] == {"operation": "files", "path": "docs/setup.md", "results": 1}
+        assert details[2] == {"operation": "files", "response": result.model_dump(mode="json")}
+
+    def test_files_tool_expected_failure_is_none_for_other_errors(self, tool) -> None:
+        assert tool.expected_failure(RuntimeError("anything")) is None
+        assert tool.expected_failure(ValueError("not a lookup")) is None
+
+    def test_files_tool_keeps_the_path_of_its_own_call(self, tool, unlock, tmp_path) -> None:
         with pytest.raises(FileNotFoundError):
-            tool.execute(path="missing.md")
-
-    def test_files_tool_execute_permission_error(self):
-        mock_storage = MagicMock()
-        mock_storage.read_file.side_effect = PermissionError("denied")
-        tool = FilesTool(storage=mock_storage)
-
+            tool.execute("first.md")
         with pytest.raises(PermissionError):
-            tool.execute(path="/etc/shadow")
+            tool.execute("locked.md")
+        with pytest.raises(UnicodeDecodeError):
+            tool.execute("broken.md")
 
-    def test_files_tool_execute_path_traversal(self):
-        mock_storage = MagicMock()
-        mock_storage.read_file.side_effect = ValueError("path traversal detected")
-        tool = FilesTool(storage=mock_storage)
-
-        with pytest.raises(FileNotFoundError):
-            tool.execute(path="../../../etc/passwd")
+        assert tool.expected_failure(UnicodeDecodeError("utf-8", b"", 0, 1, "bad")) == "File not found: broken.md"
