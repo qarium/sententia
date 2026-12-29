@@ -16,11 +16,8 @@ jobs:
         with:
           python-version: "3.x"
       - name: Install ruff
-        # Installed from PyPI (not via astral-sh/ruff-action) so the step does
-        # not depend on Astral's version-resolution API, which is unreachable
-        # often enough to break CI ("No server is currently available...").
         run: pip install "ruff>=0.15.0"
       - name: Ruff check
-        run: ruff check goga_tool_pybuggy/ tests/
+        run: ruff check sententia/ tests/
       - name: Ruff format --check
-        run: ruff format --check goga_tool_pybuggy/ tests/
+        run: ruff format --check sententia/ tests/
