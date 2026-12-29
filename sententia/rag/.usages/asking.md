@@ -38,7 +38,7 @@ pipeline = RagPipeline(
     no_answer_text=config.rag_no_answer,
     default_top=config.ask_top,
 )
-result = pipeline.ask("how to configure authorization?")          # default_top chunks
+result = pipeline.ask("how to configure authorization?")  # default_top chunks
 result = pipeline.ask("how to configure authorization?", top=5)
 ```
 

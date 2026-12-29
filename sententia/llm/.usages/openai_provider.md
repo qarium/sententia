@@ -9,7 +9,7 @@ Both services speak one API. OpenAI needs a key; Ollama needs none.
 from sententia.llm import OpenaiProvider
 
 provider = OpenaiProvider(url="https://api.openai.com", model="gpt-4", token="sk-...")
-provider = OpenaiProvider(url="http://localhost:11434", model="llama3")   # Ollama
+provider = OpenaiProvider(url="http://localhost:11434", model="llama3")  # Ollama
 ```
 
 ## Parameters

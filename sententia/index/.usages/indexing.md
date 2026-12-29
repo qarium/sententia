@@ -72,8 +72,8 @@ Every parameter is part of the identity of the index — a changed parameter cau
 ## Keeping the Index Actual
 
 ```python
-if index.is_stale():      # compares the files with the index; never waits for a rebuild
-    index.refresh()        # rebuilds only when stale
+if index.is_stale():  # compares the files with the index; never waits for a rebuild
+    index.refresh()  # rebuilds only when stale
 
 rebuilt = index.refresh()  # True — rebuilt and saved; False — nothing to do or rebuild discarded
 ```
@@ -112,9 +112,9 @@ The report never waits for a rebuild; `stale` and `checked_at` come from the mos
 ## Forced Operations
 
 ```python
-info = index.index_directory()   # {"files": 12, "chunks": 156, "dimensions": 768}
+info = index.index_directory()  # {"files": 12, "chunks": 156, "dimensions": 768}
 index.save()
-loaded = index.load()            # True / False
+loaded = index.load()  # True / False
 ```
 
 | Call                | Behaviour                                                                         |

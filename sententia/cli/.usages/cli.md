@@ -12,7 +12,7 @@ come from `SENTENTIA_*` variables or the env file.
 ```python
 from sententia.cli import parse_cli_args
 
-result = parse_cli_args()           # reads sys.argv
+result = parse_cli_args()  # reads sys.argv
 result = parse_cli_args(["--mcp"])  # reads the provided list
 ```
 

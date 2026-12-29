@@ -10,7 +10,7 @@ server, resources start the REST server.
 
 ```python
 app = SententiaApp()
-app.add_rest_resource(resource)   # answers at resource.url_rule
+app.add_rest_resource(resource)  # answers at resource.url_rule
 ```
 
 ## Registering MCP Tools

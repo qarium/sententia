@@ -40,7 +40,9 @@ class MyProvider(Provider):
             raise LLMProviderError("the API cannot be reached", retryable=True) from error
 
         if response.status_code == 429 or response.is_server_error:  # repeated
-            raise LLMProviderError(f"status {response.status_code}", retryable=True, retry_after=retry_after_seconds(response))
+            raise LLMProviderError(
+                f"status {response.status_code}", retryable=True, retry_after=retry_after_seconds(response)
+            )
         if not response.is_success:  # any other status ends the request
             raise LLMProviderError(f"status {response.status_code}")
 
