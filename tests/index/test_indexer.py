@@ -787,7 +787,8 @@ class TestIndex:
 
         def search() -> None:
             try:
-                while not stop.is_set():
+                # a pause lets the thread of the rebuild get the interpreter lock: without it the loops starve it
+                while not stop.wait(0.001):
                     assert index.search("authorization")[0]["source"] == "auth.md"
             except Exception as error:
                 failures.append(error)
