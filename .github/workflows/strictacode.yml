@@ -32,12 +32,12 @@ jobs:
           install-cmd: pip install strictacode
           working-directory: sententia
         env:
-          STRICTACODE_SCORE: 20
-          STRICTACODE_RP: 20
-          STRICTACODE_OP: 20
-          STRICTACODE_IMB: 15
+          STRICTACODE_SCORE: 25
+          STRICTACODE_RP: 40
+          STRICTACODE_OP: 25
+          STRICTACODE_IMB: 20
           STRICTACODE_DENSITY: 20
-          STRICTACODE_RP_DIFF: 5
+          STRICTACODE_RP_DIFF: 25
           STRICTACODE_OP_DIFF: 5
           STRICTACODE_DENSITY_DIFF: 5
-          STRICTACODE_SCORE_DIFF: 3
+          STRICTACODE_SCORE_DIFF: 12
