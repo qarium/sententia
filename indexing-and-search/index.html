@@ -1,0 +1,1480 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="FastAPI-based search and RAG engine for local Markdown files.">
+      
+      
+      
+        <link rel="canonical" href="https://qarium.github.io/sententia/indexing-and-search/">
+      
+      
+        <link rel="prev" href="../storage/">
+      
+      
+        <link rel="next" href="../llm-providers/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>Indexing & Search - Sententia</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  
+  <style>
+    /* Dark navbar — override palette in both themes */
+    [data-md-color-scheme=default][data-md-color-primary=custom],
+    [data-md-color-scheme=slate][data-md-color-primary=custom] {
+      --md-primary-fg-color: #0a0a13;
+      --md-primary-fg-color--light: #0a0a13cc;
+      --md-primary-bg-color: #ffffff;
+    }
+
+    .md-header__button.md-logo img,
+    .md-header__button.md-logo svg {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+    }
+
+    /* Search form — visible on dark header */
+    .md-search__overlay {
+      background-color: transparent !important;
+    }
+    [data-md-toggle=search]:checked~.md-header .md-search__overlay {
+      background-color: #0000008a !important;
+    }
+    .md-search__inner {
+      background-color: transparent !important;
+    }
+    .md-search__form {
+      background-color: #3a3a3a !important;
+      border-radius: 0.5rem;
+    }
+    .md-search__form:hover {
+      background-color: #4a4a4a !important;
+    }
+    .md-search__input {
+      color: #e0e0e0 !important;
+    }
+    .md-search__input::placeholder {
+      color: #999999 !important;
+    }
+    .md-search__icon {
+      color: #999999 !important;
+    }
+    .md-search__form:hover .md-search__icon,
+    .md-search__input:focus-visible ~ .md-search__icon {
+      color: #e0e0e0 !important;
+    }
+
+    /* Links in dark theme — readable on dark background */
+    [data-md-color-scheme=slate] .md-nav__link,
+    [data-md-color-scheme=slate] .md-toc__link,
+    [data-md-color-scheme=slate] article a {
+      color: #cbd5e0 !important;
+    }
+    [data-md-color-scheme=slate] .md-nav__link--passed,
+    [data-md-color-scheme=slate] .md-toc__link--passed {
+      color: #718096 !important;
+    }
+    [data-md-color-scheme=slate] .md-nav__link:hover,
+    [data-md-color-scheme=slate] .md-toc__link:hover,
+    [data-md-color-scheme=slate] article a:hover {
+      color: var(--md-accent-fg-color) !important;
+    }
+  </style>
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#indexing-search" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="Sententia" class="md-header__button md-logo" aria-label="Sententia" data-md-component="logo">
+      
+  <img src="https://avatars.githubusercontent.com/u/262344922?s=200&v=4" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Sententia
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Indexing & Search
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/qarium/sententia" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href=".." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../getting-started/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Getting Started
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../configuration/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Configuration
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../rest-api/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  REST API
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../mcp-tools/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  MCP Tools
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../storage/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Core Concepts
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="Sententia" class="md-nav__button md-logo" aria-label="Sententia" data-md-component="logo">
+      
+  <img src="https://avatars.githubusercontent.com/u/262344922?s=200&v=4" alt="logo">
+
+    </a>
+    Sententia
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/qarium/sententia" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting Started
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../rest-api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    REST API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mcp-tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MCP Tools
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core Concepts
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Core Concepts
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../storage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Storage
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Indexing & Search
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Indexing & Search
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#indexing-settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Indexing settings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#creating-an-index" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Creating an Index
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-happens-at-creation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What Happens at Creation
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#failures-at-the-start" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Failures at the Start
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#keeping-the-index-actual" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Keeping the Index Actual
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#search" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Search
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#health" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Health
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#forced-operations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Forced Operations
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#rules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Rules
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../llm-providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    LLM Providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../rag-pipeline/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    RAG Pipeline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#indexing-settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Indexing settings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#creating-an-index" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Creating an Index
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-happens-at-creation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What Happens at Creation
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#failures-at-the-start" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Failures at the Start
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#keeping-the-index-actual" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Keeping the Index Actual
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#search" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Search
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#health" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Health
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#forced-operations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Forced Operations
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#rules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Rules
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="indexing-search">Indexing &amp; Search</h1>
+<p>How to create an index and keep it actual. For the code that assembles the service and for a host
+that embeds Sententia as a library.</p>
+<p><code>Index</code> holds one index of the knowledge base and keeps it actual: at the start it loads a persisted
+index or builds a new one, and while the service runs it can be refreshed from a background thread.
+Markdown indexing and semantic search are powered by FAISS + Sentence-Transformers.</p>
+<h2 id="indexing-settings">Indexing settings</h2>
+<p>The parameters of indexing live in <code>IndexSettings</code> (<code>sententia/index/settings.py</code>). Together with the content of the files they form the identity of an index — a changed parameter means a new index.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>embedder_model</code></td>
+<td><code>str</code></td>
+<td><code>"intfloat/multilingual-e5-base"</code></td>
+<td>Name of the embedding model on the Hugging Face Hub, or a local path</td>
+</tr>
+<tr>
+<td><code>chunk_size</code></td>
+<td><code>int</code></td>
+<td><code>600</code></td>
+<td>Number of characters of a chunk. Greater than 0</td>
+</tr>
+<tr>
+<td><code>chunk_overlap</code></td>
+<td><code>int</code></td>
+<td><code>60</code></td>
+<td>Number of characters two neighbouring chunks share. Not negative and less than the chunk size</td>
+</tr>
+<tr>
+<td><code>passage_prefix</code></td>
+<td><code>str</code></td>
+<td><code>"passage: "</code></td>
+<td>Text put before every indexed chunk. May be empty — then no prefix is put before a chunk</td>
+</tr>
+<tr>
+<td><code>query_prefix</code></td>
+<td><code>str</code></td>
+<td><code>"query: "</code></td>
+<td>Text put before every query. May be empty — then no prefix is put before a query</td>
+</tr>
+<tr>
+<td><code>index_code_blocks</code></td>
+<td><code>bool</code></td>
+<td><code>True</code></td>
+<td>Whether the content of fenced code blocks stays in the indexed text</td>
+</tr>
+</tbody>
+</table>
+<p>Settings that break the rules are rejected when they are created (<code>pydantic.ValidationError</code>): the chunk size must be greater than zero, the overlap must not be negative and must be smaller than the chunk size. The two prefixes may be empty.</p>
+<p>In the standalone service these parameters are fed by the settings of the configuration — see <a href="../configuration/">Configuration</a>.</p>
+<h2 id="creating-an-index">Creating an Index</h2>
+<pre><code class="language-python">from sententia.index import Index, IndexSettings
+from sententia.storage import Storage
+
+storage = Storage(&quot;/data/markdown&quot;)
+
+# in memory — built on creation, never saved
+index = Index(storage)
+
+# persistent — one file, loaded when it still matches the files
+index = Index(storage, &quot;/data/index.bin&quot;, settings=IndexSettings(chunk_size=400))
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>storage</code></td>
+<td><code>Storage</code></td>
+<td>—</td>
+<td>Access to the files of the knowledge base</td>
+</tr>
+<tr>
+<td><code>index_path</code></td>
+<td><code>str \| None</code></td>
+<td><code>None</code></td>
+<td>File of the persisted index; <code>None</code> — in memory</td>
+</tr>
+<tr>
+<td><code>default_top</code></td>
+<td><code>int</code></td>
+<td><code>10</code></td>
+<td>Results of a search that sets no number</td>
+</tr>
+<tr>
+<td><code>settings</code></td>
+<td><code>IndexSettings \| None</code></td>
+<td><code>None</code></td>
+<td>Parameters of indexing; <code>None</code> — the defaults</td>
+</tr>
+</tbody>
+</table>
+<h2 id="what-happens-at-creation">What Happens at Creation</h2>
+<table>
+<thead>
+<tr>
+<th>Persisted file</th>
+<th>Files and settings</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Missing, incomplete, damaged, old</td>
+<td>any</td>
+<td>The index is built and saved</td>
+</tr>
+<tr>
+<td>Usable</td>
+<td>Unchanged</td>
+<td>The index is loaded</td>
+</tr>
+<tr>
+<td>Usable</td>
+<td>Changed</td>
+<td>The index is rebuilt and saved</td>
+</tr>
+</tbody>
+</table>
+<p>A persisted index is reused only when it still matches the knowledge base: the content of every file and the
+parameters of indexing are compared with what the index was built from. A persisted index of an earlier version of the
+service is rebuilt once, at its first start.</p>
+<p>The creation ends with one record at INFO — <code>index built</code>, <code>index loaded</code> or <code>index rebuilt</code> — with the number of files
+and chunks and the duration.</p>
+<h2 id="failures-at-the-start">Failures at the Start</h2>
+<p>The service fails fast at the start and keeps running afterwards.</p>
+<table>
+<thead>
+<tr>
+<th>Situation</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The embedding model cannot be loaded</td>
+<td><code>IndexBuildError</code> naming the model — the service does not start</td>
+</tr>
+<tr>
+<td>No usable index and the first build fails</td>
+<td><code>IndexBuildError</code></td>
+</tr>
+<tr>
+<td>A usable but stale index is loaded and the build fails</td>
+<td>The service starts on the stale index; the failure is logged at ERROR</td>
+</tr>
+<tr>
+<td>A save fails</td>
+<td>The service starts on the index in memory; <code>health()</code> reports <code>degraded</code></td>
+</tr>
+</tbody>
+</table>
+<p>While the service runs, a failed rebuild keeps the index in use, and a failed save is logged and shown by
+<code>health()</code>. A file that cannot be read or decoded is skipped; one warning names the file and the reason — it is
+in neither the fingerprint nor the chunks, so it causes no rebuild.</p>
+<h2 id="keeping-the-index-actual">Keeping the Index Actual</h2>
+<pre><code class="language-python">if index.is_stale():      # compares the files with the index; never waits for a rebuild
+    index.refresh()        # rebuilds only when stale
+
+rebuilt = index.refresh()  # True — rebuilt and saved; False — nothing to do or rebuild discarded
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Call</th>
+<th>Behaviour</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>is_stale()</code></td>
+<td>Compares the content of the files and the settings with the identity of the index in use</td>
+</tr>
+<tr>
+<td><code>refresh()</code></td>
+<td>Rebuilds, publishes and — in persistent mode — saves when the index is stale; raises on a failure</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><code>refresh()</code> is safe from a background thread while requests are served. Concurrent calls are serialized.</li>
+<li>When the files change during a rebuild, the result is discarded: <code>refresh()</code> returns <code>False</code>, the index stays stale
+  and the next call rebuilds.</li>
+<li>After a failed save the index in memory stays in use and <code>refresh()</code> raises; the next call repeats only the save.</li>
+</ul>
+<p>A host that embeds the service decides itself when to refresh. The standalone service hands <code>refresh</code> to the
+application container as a periodic job: the setting <code>SENTENTIA_REFRESH_INTERVAL</code> gives the seconds between the
+checks of the index in the background — <code>60</code> by default, <code>0</code> turns the background refresh off (see
+<a href="../configuration/">Configuration</a>).</p>
+<h2 id="search">Search</h2>
+<pre><code class="language-python">results = index.search(&quot;how to set up authentication&quot;, top=5)
+# [{&quot;text&quot;: &quot;...&quot;, &quot;source&quot;: &quot;docs/auth.md&quot;, &quot;score&quot;: 0.95}, ...]
+</code></pre>
+<p>Results are the nearest chunks whatever their score, sorted by <code>score</code> descending (cosine similarity). Results are
+not filtered by score: an empty result means an empty index. A search during a rebuild is served from the index in
+use and never fails.</p>
+<h2 id="health">Health</h2>
+<pre><code class="language-python">index.health()
+# {&quot;status&quot;: &quot;ok&quot;, &quot;last_save_error&quot;: None, &quot;chunks&quot;: 156, &quot;stale&quot;: False,
+#  &quot;checked_at&quot;: &quot;2026-12-24T16:33:14+00:00&quot;}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>status</code></td>
+<td><code>ok</code>, or <code>degraded</code> while the last save attempt failed</td>
+</tr>
+<tr>
+<td><code>last_save_error</code></td>
+<td><code>None</code>, or the text of the last save error</td>
+</tr>
+<tr>
+<td><code>chunks</code></td>
+<td>Number of chunks of the index in use — <code>0</code> means it is empty</td>
+</tr>
+<tr>
+<td><code>stale</code></td>
+<td>Whether the index in use is considered stale</td>
+</tr>
+<tr>
+<td><code>checked_at</code></td>
+<td>Time of the last staleness check — UTC, ISO 8601</td>
+</tr>
+</tbody>
+</table>
+<p>The report never waits for a rebuild; <code>stale</code> and <code>checked_at</code> come from the most recent check.</p>
+<h2 id="forced-operations">Forced Operations</h2>
+<pre><code class="language-python">info = index.index_directory()   # {&quot;files&quot;: 12, &quot;chunks&quot;: 156, &quot;dimensions&quot;: 768}
+index.save()
+loaded = index.load()            # True / False
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Call</th>
+<th>Behaviour</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>index_directory()</code></td>
+<td>Rebuilds and publishes without saving</td>
+</tr>
+<tr>
+<td><code>save()</code></td>
+<td>Writes the index in use to its file atomically</td>
+</tr>
+<tr>
+<td><code>load()</code></td>
+<td>Takes the persisted index as the index in use; <code>False</code> when the file is unusable</td>
+</tr>
+</tbody>
+</table>
+<p><code>save()</code> and <code>load()</code> raise <code>ValueError</code> in the in-memory mode.</p>
+<h2 id="rules">Rules</h2>
+<ul>
+<li>One index file belongs to one process.</li>
+<li>A file that cannot be read or decoded is skipped; a warning names the file.</li>
+<li>An empty directory is a valid knowledge base — it gives an empty index.</li>
+</ul>
+<h1 id="the-index-file">The Index File</h1>
+<p>How the persisted index is stored. For anyone who moves, backs up or inspects the file of an index, and for the code
+that keeps the format.</p>
+<p>The persisted index is one file — the file at <code>index_path</code>. At any moment it holds either the previous complete index
+or the new one.</p>
+<h2 id="layout">Layout</h2>
+<p>The file is a ZIP archive with three entries:</p>
+<table>
+<thead>
+<tr>
+<th>Entry</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>manifest.json</code></td>
+<td>Version of the format, identity of the index, number of chunks and number of dimensions</td>
+</tr>
+<tr>
+<td><code>chunks.json</code></td>
+<td>The chunks — the text of every chunk and the path of its file, in the order of the vectors</td>
+</tr>
+<tr>
+<td><code>vectors.bin</code></td>
+<td>The vectors, in the form the vector library serializes them</td>
+</tr>
+</tbody>
+</table>
+<p>The identity in the manifest has three parts:</p>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Sources</td>
+<td>For every indexed file: its relative path and the SHA-256 of its bytes</td>
+</tr>
+<tr>
+<td>Settings</td>
+<td>The parameters of indexing the index was built with</td>
+</tr>
+<tr>
+<td>Versions</td>
+<td>The version of the format and the version of the cleaning of the text</td>
+</tr>
+</tbody>
+</table>
+<h2 id="when-a-file-is-read">When a File Is Read</h2>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Complete, current format, matches</td>
+<td>Loaded</td>
+</tr>
+<tr>
+<td>Complete, current format, does not match</td>
+<td>Loaded, and rebuilt; the service starts on it when the rebuild fails</td>
+</tr>
+<tr>
+<td>Missing, incomplete, damaged, old format</td>
+<td>Not read — the index is built and the file is replaced</td>
+</tr>
+</tbody>
+</table>
+<p>A file of an earlier layout — an index file with a <code>*.meta</code> file next to it — is not read. The <code>*.meta</code> file is left on
+disk and reported once at INFO.</p>
+<h2 id="writing">Writing</h2>
+<p>The file is written to a temporary file in the same directory and moved into place in one step. An interrupted or failed
+save leaves the previous file complete.</p>
+<h2 id="rules_1">Rules</h2>
+<ul>
+<li>One index file belongs to one process. Two processes on one file stay complete, but the last save wins.</li>
+<li>The file does not open with the tools of the vector library directly.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.tabs", "navigation.indexes", "search.suggest", "search.highlight", "content.code.copy"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
